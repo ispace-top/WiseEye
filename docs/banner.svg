@@ -64,24 +64,24 @@
 
   <!-- 右侧手机 + 镜头 -->
   <g>
-    <rect x="918" y="52" width="150" height="240" rx="24" fill="#0D1B33" stroke="#4C8DFF" stroke-opacity="0.75" stroke-width="3"/>
-    <rect x="938" y="80" width="110" height="128" rx="12" fill="#0A1526" stroke="#4C8DFF" stroke-opacity="0.35"/>
-    <circle cx="993" cy="144" r="30" fill="#122B4F" stroke="#7FB4FF" stroke-width="3"/>
-    <circle cx="993" cy="144" r="16" fill="#1E4B8A"/>
-    <circle cx="993" cy="144" r="7" fill="#8CC4FF"/>
-    <circle cx="986" cy="137" r="3.5" fill="#EAF2FF" fill-opacity="0.85"/>
-    <circle cx="938" cy="72" r="5" fill="#FF5C5C"/>
-    <text x="951" y="77" fill="#FF8A8A" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="700">REC</text>
-    <rect x="958" y="256" width="70" height="8" rx="4" fill="#4C8DFF" fill-opacity="0.4"/>
-    <rect x="978" y="272" width="30" height="5" rx="2.5" fill="#4C8DFF" fill-opacity="0.25"/>
+    <rect x="930" y="44" width="140" height="212" rx="22" fill="#0D1B33" stroke="#4C8DFF" stroke-opacity="0.75" stroke-width="3"/>
+    <rect x="948" y="68" width="104" height="112" rx="10" fill="#0A1526" stroke="#4C8DFF" stroke-opacity="0.35"/>
+    <circle cx="1000" cy="124" r="28" fill="#122B4F" stroke="#7FB4FF" stroke-width="3"/>
+    <circle cx="1000" cy="124" r="15" fill="#1E4B8A"/>
+    <circle cx="1000" cy="124" r="6.5" fill="#8CC4FF"/>
+    <circle cx="993" cy="117" r="3.2" fill="#EAF2FF" fill-opacity="0.85"/>
+    <circle cx="948" cy="60" r="4.5" fill="#FF5C5C"/>
+    <text x="959" y="64" fill="#FF8A8A" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="700">REC</text>
+    <rect x="970" y="224" width="60" height="7" rx="3.5" fill="#4C8DFF" fill-opacity="0.4"/>
+    <rect x="988" y="240" width="24" height="4" rx="2" fill="#4C8DFF" fill-opacity="0.25"/>
   </g>
 
   <!-- 信号波纹 -->
   <g stroke="#5EA8FF" stroke-width="2.5" fill="none" stroke-linecap="round">
-    <path d="M1082 106a30 30 0 0 1 12 24" stroke-opacity="0.85"/>
-    <path d="M1096 94a48 48 0 0 1 20 40" stroke-opacity="0.55"/>
-    <path d="M1110 82a66 66 0 0 1 28 56" stroke-opacity="0.3"/>
+    <path d="M1078 100a26 26 0 0 1 11 20" stroke-opacity="0.85"/>
+    <path d="M1092 89a42 42 0 0 1 18 33" stroke-opacity="0.55"/>
+    <path d="M1106 78a58 58 0 0 1 25 46" stroke-opacity="0.3"/>
   </g>
 
-  <text x="1136" y="276" fill="#5E7BA8" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" text-anchor="end">github.com/ispace-top/WiseEye</text>
+  <text x="64" y="286" fill="#5E7BA8" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">github.com/ispace-top/WiseEye</text>
 </svg>
