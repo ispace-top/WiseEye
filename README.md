@@ -1,56 +1,314 @@
-# 慧眼 WiseEye
+<div align="center">
+  <img src="docs/banner.svg" alt="慧眼 WiseEye — 把闲置 Android 手机变成标准 IP 摄像头" width="100%">
 
-将闲置 Android 手机变成**标准 IP 摄像头**，接入 EasyNVR 等平台，实现零额外硬件投入的家庭监控。
+  <h1>慧眼 WiseEye</h1>
 
-> 作者：[爱思培斯 ispace-top](https://github.com/ispace-top) · 主页 [ispace.top](https://ispace.top)
+  <p><b>把闲置的 Android 手机，变成一台标准的 ONVIF / RTSP 网络摄像头。</b><br/>
+  零额外硬件投入，装上 App 就能被 EasyNVR、VLC、NVR 录像机直接发现和拉流。</p>
 
-## 核心能力
+  <p>
+    <a href="https://github.com/ispace-top/WiseEye/releases/latest"><img src="https://img.shields.io/github/v/release/ispace-top/WiseEye?display_name=tag&style=flat-square&label=release" alt="Latest Release"></a>
+    <a href="https://github.com/ispace-top/WiseEye/releases/tag/dev"><img src="https://img.shields.io/badge/dev-build-orange?style=flat-square&logo=android&logoColor=white" alt="Dev Build"></a>
+    <a href="https://github.com/ispace-top/WiseEye/actions/workflows/build-and-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/ispace-top/WiseEye/build-and-release.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT"></a>
+    <a href="https://github.com/ispace-top/WiseEye/stargazers"><img src="https://img.shields.io/github/stars/ispace-top/WiseEye?style=flat-square&color=e8b44c" alt="Stars"></a>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+">
+    <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.0">
+    <img src="https://img.shields.io/badge/H.264%20%2B%20AAC-hardware-4C8DFF?style=flat-square" alt="Hardware codec">
+    <img src="https://img.shields.io/badge/ONVIF-Profile%20S-9CC4FF?style=flat-square" alt="ONVIF Profile S">
+  </p>
+</div>
+
+---
+
+## 💡 为什么是 WiseEye？
+
+| 方案 | 成本 | 协议支持 | 数据是否出内网 |
+| :--- | :---: | :--- | :---: |
+| 购买成品 IP 摄像头 | 💰 100+ 元 | ONVIF / RTSP | 视品牌而定 |
+| 旧手机 + 厂商云 App | 免费 | 私有协议 / 云平台 | ❌ 需要上传云端 |
+| **慧眼 WiseEye** | **0 元** | **标准 RTSP / ONVIF** | ✅ 完全局域网内 |
+
+家里吃灰的旧手机，摄像头、麦克风、Wi-Fi、电池全都有——缺的只是一个把画面"标准化"成监控协议的服务端。WiseEye 就是那个服务端：**自研 RTSP / ONVIF / RTMP 协议栈，不依赖任何云服务**。
+
+## ✨ 功能特性
 
 | 能力 | 说明 |
-|------|------|
-| 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码（零拷贝） |
-| 🎙️ 音频采集 | AudioRecord + MediaCodec AAC 硬编码 |
-| 📡 RTSP 推流 | 自研 RTSP 服务端（RTP over TCP，RFC 6184/3640），Digest 鉴权 |
-| 🔍 ONVIF | WS-Discovery 自动发现 + Device/Media/PTZ 服务 + WS-Security 鉴权 |
-| 📹 RTMP 推流 | 自研轻量 RTMP 客户端（跨网场景） |
-| 🔄 变焦 | 多摄光学/数字变焦（Strategy/Factory/Adapter 设计模式） |
-| 🔋 长时值守 | 前台服务 + 三锁 + 看门狗 + 开机自启 + 关屏推流 |
+| :--- | :--- |
+| 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
+| 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
+| 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
+| 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
+| 🎮 云台变焦 | 支持前端/后端多摄切换，PTZ 连续/绝对/相对变焦（Strategy + Factory 设计模式） |
+| 📹 RTMP 推流 | 可选叠加推送：自研轻量 RTMP 客户端（握手 / AMF0 / FLV），适合跨网或直播平台 |
+| 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启 + 熄屏继续推流 |
+| 📱 免 Root | 普通 App 即可运行，无需 Root、无需 Xposed |
 
-## 技术栈
+## 📥 下载安装
 
-- Kotlin / CameraX / MediaCodec
-- 全自研流媒体协议栈：RTSP（RTP/RTCP/SDP）、ONVIF（SOAP/WS-Discovery/WS-Security）、RTMP（握手/AMF0/FLV）
-- minSdk 24 / targetSdk 34
+| 渠道 | 下载 | 说明 |
+| :--- | :--- | :--- |
+| **稳定版** | [Latest Release](https://github.com/ispace-top/WiseEye/releases/latest) | 由 Release 自动打包上传 |
+| **开发版** | [Dev Build](https://github.com/ispace-top/WiseEye/releases/tag/dev) | `main` 分支每次更新自动构建，包含最新代码 |
 
-## 快速开始
+- 直接下载 APK 安装（首次安装需在系统中允许「安装未知来源应用」）；
+- 或使用 ADB 安装：
 
 ```bash
+adb install -r WiseEye-v0.1.0.apk
+```
+
+> 💡 稳定版与开发版的签名可能不同，切换渠道时建议先卸载旧版本；正式分发前请按[签名配置](#cicd-自动发布)设置自己的签名密钥。
+
+## 🚀 快速开始
+
+1. 在手机上安装并打开 **慧眼 WiseEye**，授予相机、麦克风权限（Android 13+ 还需通知权限以显示前台服务通知）；
+2. 点击 **「开始推流」**，界面会显示 RTSP 地址，例如：
+
+   ```
+   rtsp://admin:admin123@192.168.1.23:8554/live
+   ```
+
+3. 在同一局域网的电脑 / NVR / EasyNVR 中添加该 RTSP 地址即可观看；
+4. 支持 ONVIF 的录像机 / 平台可以直接「自动发现」这台设备，无需手动填地址。
+
+> ⚠️ **默认账号 `admin` / 密码 `admin123`，请在设置页及时修改**（RTSP 与 ONVIF 共用）。
+
+## ⚙️ 配置项
+
+在 App 内点击右上角 ⚙️ 进入设置页：
+
+| 配置 | 默认值 | 说明 |
+| :--- | :---: | :--- |
+| 分辨率 | 1280×720 | 640×480 / 1280×720 / 1920×1080 |
+| 帧率 | 25 fps | 15 / 20 / 25 / 30 |
+| 视频码率 | 2 Mbps | H.264 硬编码码率，按网络状况调整 |
+| RTSP 端口 | 8554 | 修改后需重新开播 |
+| 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
+| RTMP 推流地址 | 空 | 可选，填写后同时向 RTMP 服务器推流 |
+| 开机自启 | 关闭 | 开机后自动开始推流 |
+| 输出方向 | 横屏 | 可切换竖屏（宽高自动交换，适合竖装） |
+
+## 🌐 端口与协议
+
+| 服务 | 端口 / 协议 | 说明 |
+| :--- | :--- | :--- |
+| RTSP | `8554/TCP` | 视频 + 音频双轨，RTP over TCP，Digest 鉴权 |
+| ONVIF HTTP | `8000/TCP` | SOAP over HTTP，WS-Security 鉴权 |
+| WS-Discovery | `3702/UDP` | 组播自动发现（`NetworkVideoTransmitter`） |
+| RTMP | 出站连接 | 可选，推往任意 RTMP 服务器 |
+
+ONVIF 设备服务地址（手动添加设备时使用）：
+
+```
+http://<手机IP>:8000/onvif/device_service
+```
+
+## 📺 接入指南
+
+### VLC / ffplay
+
+打开网络串流，或直接命令行拉流（推荐显式使用 TCP）：
+
+```bash
+ffplay -rtsp_transport tcp "rtsp://admin:admin123@192.168.1.23:8554/live"
+```
+
+### EasyNVR
+
+1. **ONVIF 自动发现**：EasyNVR → 设备管理 → 添加设备 → ONVIF → 自动搜索（手机与 EasyNVR 需在同一网段，且允许 UDP 3702 组播）；
+2. **RTSP 手动添加**：选择 RTSP，填写 `rtsp://admin:admin123@手机IP:8554/live`。
+
+### 其他 NVR / ONVIF 客户端
+
+- 手动添加 ONVIF 设备：填 IP、端口 `8000`、上面的账号密码；若客户端支持「ONVIF 发现」可直接扫描；
+- 部分客户端默认使用 UDP 拉流，若黑屏请改为 **RTP over TCP**；
+- 同一路编码支持多个客户端同时拉流，但共用同一个分辨率 / 帧率 / 码率配置。
+
+## 🧠 技术架构
+
+```mermaid
+flowchart LR
+    subgraph Phone["闲置手机 · WiseEye"]
+        direction TB
+        CAM["CameraX 采集"] --> VENC["MediaCodec<br/>H.264 硬编码"]
+        MIC["AudioRecord 采集"] --> AENC["MediaCodec<br/>AAC 硬编码"]
+        VENC --> MUX["StreamSinkMultiplexer"]
+        AENC --> MUX
+        MUX --> RTSP["RTSP 服务端 :8554<br/>RTP / RTCP / SDP"]
+        MUX -.-> RTMP["RTMP 客户端<br/>（可选）"]
+        MUX --> PREV["本地预览"]
+    end
+
+    subgraph Control["控制面"]
+        WSD["WS-Discovery :3702"] --> ONVIF["ONVIF 服务 :8000<br/>Device / Media / PTZ"]
+        ONVIF --> PTZ["多摄切换 / 变焦"]
+    end
+
+    RTSP -->|"RTSP over TCP"| CLIENT["EasyNVR / VLC / NVR / 监控平台"]
+    RTMP -.->|"RTMP"| RSERVER["RTMP 服务器"]
+    CLIENT -.->|"ONVIF 发现 & 云台控制"| ONVIF
+```
+
+协议栈全部手写，不依赖第三方流媒体库：
+
+- **RTSP**：RFC 2326 会话管理，RTP over TCP interleaved，H.264（RFC 6184）与 AAC（RFC 3640）打包，SDP 双轨描述，Digest 鉴权；
+- **ONVIF**：SOAP 1.2 + WS-Discovery（Probe / ProbeMatch），Device / Media / PTZ 服务，WS-Security UsernameToken（PasswordDigest / PasswordText）；
+- **RTMP**：简单握手 + AMF0 命令 + FLV 封装（含 AVC / AAC 序列头）。
+
+### 长时值守设计
+
+```mermaid
+flowchart LR
+    S["StreamService<br/>前台服务"] --> L["三锁<br/>CPU / Wi-Fi / 组播"]
+    S --> W["看门狗<br/>每 10s 检查视频帧心跳"]
+    W -->|"15s 无帧"| R["自动重启推流"]
+    B["BootReceiver<br/>开机自启"] --> S
+    S --> N["常驻通知<br/>显示连接数 / 一键停止"]
+```
+
+## 📁 目录结构
+
+```
+WiseEye/
+├── .github/workflows/
+│   └── build-and-release.yml   # CI：dev / release APK 自动构建与发布
+├── app/src/main/java/top/ispace/wiseeye/
+│   ├── stream/                 # 采集 / 编码 / 前台服务 / 多路复用 / 变焦
+│   ├── rtsp/                   # RTSP 服务端（会话、RTP 打包、SDP、Digest）
+│   ├── onvif/                  # ONVIF 服务 + WS-Discovery
+│   ├── rtmp/                   # RTMP 推流客户端
+│   ├── keepalive/              # 三锁管理 / 看门狗 / 开机自启
+│   ├── data/                   # SharedPreferences 配置存储
+│   └── util/                   # H.264 工具 / 网络工具 / UI 工具
+├── app/src/main/res/           # 布局、图标、主题
+├── docs/banner.svg             # README 头图
+├── build.gradle.kts            # 根构建脚本（AGP 8.7 / Kotlin 2.0）
+└── gradle/                     # Gradle Wrapper 8.13
+```
+
+## 🔋 7×24 值守建议
+
+- **保持充电**：长期运行时请插电，避免电池耗尽；
+- **关闭电池优化**：设置 → 应用 → 慧眼 → 电池 → 「不受限制」（部分厂商 ROM 还需允许「自启动」「后台运行」）；
+- **固定 IP**：在路由器上为手机做 DHCP 静态绑定，避免 RTSP 地址变化；
+- **注意散热**：避免阳光直射与密闭空间，可适当降低分辨率 / 码率；
+- 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载。
+
+## 🛠️ 开发与构建
+
+环境要求：**JDK 17** 与 **Android SDK 34**（compileSdk 34 / minSdk 24）。
+
+```bash
+# 克隆仓库
+git clone https://github.com/ispace-top/WiseEye.git
+cd WiseEye
+
+# 指定本机 Android SDK 路径
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # Windows: sdk.dir=C\:\\Android\\sdk
+
 # 构建
-./gradlew assembleDebug
-
-# 安装（替换为你的设备）
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleDebug      # 调试包
+./gradlew :app:assembleRelease    # 正式包
 ```
 
-## 接入 EasyNVR
+产物位于 `app/build/outputs/apk/{debug,release}/`。
 
-1. 打开 App → 点击「开始推流」，界面显示 RTSP 地址（默认 `rtsp://admin:admin123@手机IP:8554/live`）；
-2. EasyNVR → 设备管理 → 添加设备 → 选 ONVIF（自动搜索发现）或 RTSP（手动填地址）；
-3. 默认账号 `admin` / 密码 `admin123`（可在 App 设置页修改）。
+### CI/CD 自动发布
 
-## 目录结构
+工作流：[`.github/workflows/build-and-release.yml`](.github/workflows/build-and-release.yml)
 
+| 触发事件 | 任务 | 产物 |
+| :--- | :--- | :--- |
+| push 到 `main`（或手动触发） | Dev build | 更新预发布 [`dev`](https://github.com/ispace-top/WiseEye/releases/tag/dev) 的 `WiseEye-dev.apk`，并上传 Actions artifact |
+| 发布 Release（published） | Release build | 正式版 APK 作为附件上传到该 Release |
+
+**版本号规则**：开发版为 `0.1.0-dev.<run_number>`；正式版版本名取 tag（去掉 `v` 前缀），`versionCode` 取工作流运行序号，保证单调递增。
+
+**签名配置（可选）**：在仓库 `Settings → Secrets and variables → Actions` 添加以下 Secrets，工作流会用你的密钥签名正式版 APK；未配置时会回退为 debug 签名（可安装，但不适合长期分发）。
+
+```bash
+# 1. 生成签名密钥（妥善保管，丢失将无法覆盖升级）
+keytool -genkeypair -v -keystore wiseeye-release.jks -alias wiseeye \
+  -keyalg RSA -keysize 2048 -validity 36500
+
+# 2. 导出 Base64（macOS）
+base64 -i wiseeye-release.jks | pbcopy
+# Linux: base64 -w0 wiseeye-release.jks
 ```
-app/src/main/java/top/ispace/wiseeye/
-├── stream/    # 采集/编码/服务/复用器
-├── rtsp/      # 自研 RTSP 服务端
-├── onvif/     # 自研 ONVIF 服务
-├── rtmp/      # 自研 RTMP 推流
-├── keepalive/ # 锁管理/开机自启
-├── data/      # 配置存储
-└── util/      # 工具类
+
+| Secret | 内容 |
+| :--- | :--- |
+| `KEYSTORE_BASE64` | keystore 文件的 Base64 内容 |
+| `KEYSTORE_PASSWORD` | keystore 密码 |
+| `KEY_ALIAS` | key 别名（如 `wiseeye`） |
+| `KEY_PASSWORD` | key 密码 |
+
+**发布新版本**：
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+gh release create v0.2.0 --generate-notes
 ```
 
-## 许可证
+也可以在 GitHub 网页端创建 Release 并点击 Publish，工作流会自动构建并上传 APK。
 
-MIT License
+## ❓ 常见问题
+
+<details>
+<summary><b>拉流黑屏 / 连接超时？</b></summary>
+
+1. 确认手机与客户端在同一局域网，且没有开启 AP 隔离 / 访客网络隔离；
+2. 检查 RTSP 地址、端口、账号密码是否正确；
+3. 客户端若默认 UDP，请改为 **RTP over TCP**。
+</details>
+
+<details>
+<summary><b>息屏或切后台后会中断吗？</b></summary>
+
+不会。推流运行在前台服务中，并持有 CPU、Wi-Fi、组播三把锁；若 15 秒检测不到视频帧，看门狗会自动重启推流。但部分厂商 ROM 会强制清理后台，请按上文关闭电池优化、允许自启动。
+</details>
+
+<details>
+<summary><b>ONVIF 自动发现搜不到设备？</b></summary>
+
+确认手机与 NVR 在同一网段、路由器允许 UDP 3702 组播；也可以直接手动添加 RTSP 地址，不影响录像。
+</details>
+
+<details>
+<summary><b>NVR 提示「快照获取失败」？</b></summary>
+
+部分 NVR 会请求 ONVIF 快照（Snapshot）用于预览图，当前版本尚未实现快照接口，但**不影响 RTSP 拉流与录像**。
+</details>
+
+<details>
+<summary><b>能同时被多个客户端拉流吗？</b></summary>
+
+可以，RTSP 服务端会把同一路编码分发给多个客户端（共用同一分辨率 / 帧率 / 码率）。
+</details>
+
+<details>
+<summary><b>没有声音 / 音频不同步？</b></summary>
+
+音频为 AAC-LC 16 kHz 单声道 64 kbps；部分 NVR 只处理视频轨，可在客户端中忽略音频轨。
+</details>
+
+## 🤝 贡献与反馈
+
+- 遇到问题或有功能建议，欢迎提 [Issue](https://github.com/ispace-top/WiseEye/issues)；
+- 提交代码前请确保 `./gradlew :app:assembleDebug` 可以通过；
+- 如果这个项目帮你盘活了一台旧手机，欢迎点个 **⭐ Star** 支持一下！
+
+## 📄 License
+
+本项目基于 [MIT License](LICENSE) 开源。
+
+---
+
+<div align="center">
+  <sub>Made with ❤️ by <a href="https://github.com/ispace-top">爱思培斯 ispace-top</a> · <a href="https://ispace.top">ispace.top</a></sub>
+</div>

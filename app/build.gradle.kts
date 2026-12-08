@@ -3,6 +3,21 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// 可选的 release 签名配置：
+// 通过环境变量提供 keystore（CI 使用 GitHub Secrets，本地开发可自行 export）。
+// 未提供时 release 构建会回退到 debug 签名，保证产物始终可安装。
+//   WISEEYE_KEYSTORE_FILE      keystore 路径
+//   WISEEYE_KEYSTORE_PASSWORD  keystore 密码
+//   WISEEYE_KEY_ALIAS          key 别名（默认 wiseeye）
+//   WISEEYE_KEY_PASSWORD       key 密码（默认与 keystore 密码相同）
+val releaseKeystorePassword = System.getenv("WISEEYE_KEYSTORE_PASSWORD")
+val releaseKeystorePath = System.getenv("WISEEYE_KEYSTORE_FILE")
+    ?: (project.findProperty("wiseEyeKeystoreFile") as String?)
+val releaseKeystoreFile = releaseKeystorePath
+    ?.takeIf { it.isNotBlank() && !releaseKeystorePassword.isNullOrEmpty() }
+    ?.let { rootProject.file(it) }
+    ?.takeIf { it.isFile }
+
 android {
     namespace = "top.ispace.wiseeye"
     compileSdk = 34
@@ -13,6 +28,29 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+
+        // CI 通过 Gradle 参数覆盖版本号：
+        //   -PversionCodeOverride=123 -PversionNameOverride=1.2.3 -PversionNameSuffix=-dev.123
+        (project.findProperty("versionCodeOverride") as String?)
+            ?.toIntOrNull()
+            ?.let { versionCode = it }
+        (project.findProperty("versionNameOverride") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { versionName = it }
+        (project.findProperty("versionNameSuffix") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { versionNameSuffix = it }
+    }
+
+    signingConfigs {
+        if (releaseKeystoreFile != null) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = System.getenv("WISEEYE_KEY_ALIAS") ?: "wiseeye"
+                keyPassword = System.getenv("WISEEYE_KEY_PASSWORD") ?: releaseKeystorePassword
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +60,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // 有正式签名就用正式签名，否则回退到 debug 签名（APK 仍然可安装）。
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

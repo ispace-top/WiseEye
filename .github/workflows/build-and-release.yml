@@ -1,0 +1,170 @@
+name: Build APK
+
+# 触发策略
+#  - push 到 main           → 构建「开发版」APK，并更新滚动预发布（release tag: dev）
+#  - 发布 Release（published）→ 构建「正式版」APK，作为附件上传到该 Release
+#  - 手动触发（workflow_dispatch）→ 等价于一次开发版构建
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  JAVA_VERSION: '17'
+  ANDROID_PLATFORM: 'android-34'
+  ANDROID_BUILD_TOOLS: '34.0.0'
+
+jobs:
+  dev:
+    name: Dev build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Ensure Android SDK platform
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/$ANDROID_PLATFORM" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+              "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
+
+      - name: Build dev APK
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
+            -PversionNameSuffix="-dev.${GITHUB_RUN_NUMBER}"
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/WiseEye-dev.apk
+
+      - name: Upload dev APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: WiseEye-dev-${{ github.run_number }}
+          path: dist/WiseEye-dev.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish rolling dev pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=$(cat <<EOF
+          ### 开发版 Dev Build
+
+          随 \`main\` 分支每次更新自动构建，下载地址固定为下面的 **WiseEye-dev.apk**。
+
+          - **版本**：\`0.1.0-dev.${GITHUB_RUN_NUMBER}\`
+          - **提交**：[\`${GITHUB_SHA:0:7}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})
+          - **构建时间**：$(date -u '+%Y-%m-%d %H:%M UTC')
+          - **构建日志**：[GitHub Actions](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
+
+          > ⚠️ 开发版包含最新代码，可能不稳定。稳定版本请下载 [Latest Release](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest)。
+          EOF
+          )
+
+          if gh release view dev >/dev/null 2>&1; then
+            echo "Updating existing dev pre-release..."
+            gh release upload dev dist/WiseEye-dev.apk --clobber
+            gh release edit dev --title "开发版 Dev Build" --notes "$NOTES" --prerelease
+          else
+            echo "Creating dev pre-release..."
+            gh release create dev dist/WiseEye-dev.apk \
+              --target "${GITHUB_SHA}" \
+              --title "开发版 Dev Build" \
+              --prerelease \
+              --notes "$NOTES"
+          fi
+
+  release:
+    name: Release build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Ensure Android SDK platform
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/$ANDROID_PLATFORM" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+              "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
+
+      - name: Prepare release keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 KEYSTORE_BASE64，本次 release APK 将回退为 debug 签名（可安装，但不适合长期分发）。"
+          else
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
+        env:
+          WISEEYE_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
+          WISEEYE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          WISEEYE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          WISEEYE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          ./gradlew :app:assembleRelease \
+            -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
+            -PversionNameOverride="${VERSION}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/WiseEye-${TAG}.apk"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: WiseEye-release-${{ github.event.release.tag_name }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" dist/*.apk --clobber
+          echo "APK 已上传到 Release: ${{ github.event.release.html_url }}"

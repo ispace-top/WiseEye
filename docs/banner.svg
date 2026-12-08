@@ -1,0 +1,87 @@
+<svg width="1200" height="300" viewBox="0 0 1200 300" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="慧眼 WiseEye：把闲置 Android 手机变成标准 IP 摄像头">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B1220"/>
+      <stop offset="0.55" stop-color="#0E1A30"/>
+      <stop offset="1" stop-color="#12233F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(985 150) rotate(90) scale(190 320)">
+      <stop offset="0" stop-color="#3B82F6" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="400" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5EA8FF"/>
+      <stop offset="1" stop-color="#7C5CFF"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+    </pattern>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="300" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="300" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="300" rx="18" fill="url(#glow)"/>
+  <circle cx="1042" cy="118" r="86" fill="#3B82F6" fill-opacity="0.16" filter="url(#soft)"/>
+
+  <!-- 电路装饰 -->
+  <g stroke="#5EA8FF" stroke-opacity="0.18" stroke-width="1.5">
+    <path d="M60 246H320"/>
+    <path d="M60 246V272"/>
+    <path d="M120 246V260"/>
+    <path d="M240 246V260"/>
+    <path d="M1120 54H980"/>
+    <path d="M1120 54V30"/>
+  </g>
+  <g fill="#5EA8FF" fill-opacity="0.5">
+    <circle cx="320" cy="246" r="3"/>
+    <circle cx="60" cy="272" r="3"/>
+    <circle cx="240" cy="260" r="3"/>
+    <circle cx="980" cy="54" r="3"/>
+  </g>
+
+  <!-- 标题 -->
+  <text x="64" y="112" fill="#EAF2FF" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="62" font-weight="700" letter-spacing="2">慧眼 WiseEye</text>
+  <text x="66" y="158" fill="#8FB4EA" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="24">把闲置 Android 手机变成标准 ONVIF / RTSP 网络摄像头</text>
+  <rect x="64" y="180" width="220" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- 标签 -->
+  <g font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="17" font-weight="600">
+    <rect x="64" y="208" width="96" height="34" rx="17" fill="#4C8DFF" fill-opacity="0.14" stroke="#4C8DFF" stroke-opacity="0.45"/>
+    <text x="112" y="231" fill="#9CC4FF" text-anchor="middle">RTSP</text>
+
+    <rect x="172" y="208" width="104" height="34" rx="17" fill="#4C8DFF" fill-opacity="0.14" stroke="#4C8DFF" stroke-opacity="0.45"/>
+    <text x="224" y="231" fill="#9CC4FF" text-anchor="middle">ONVIF</text>
+
+    <rect x="288" y="208" width="150" height="34" rx="17" fill="#4C8DFF" fill-opacity="0.14" stroke="#4C8DFF" stroke-opacity="0.45"/>
+    <text x="363" y="231" fill="#9CC4FF" text-anchor="middle">H.264 / AAC</text>
+
+    <rect x="450" y="208" width="164" height="34" rx="17" fill="#4C8DFF" fill-opacity="0.14" stroke="#4C8DFF" stroke-opacity="0.45"/>
+    <text x="532" y="231" fill="#9CC4FF" text-anchor="middle">零硬件成本</text>
+  </g>
+
+  <!-- 右侧手机 + 镜头 -->
+  <g>
+    <rect x="918" y="52" width="150" height="240" rx="24" fill="#0D1B33" stroke="#4C8DFF" stroke-opacity="0.75" stroke-width="3"/>
+    <rect x="938" y="80" width="110" height="128" rx="12" fill="#0A1526" stroke="#4C8DFF" stroke-opacity="0.35"/>
+    <circle cx="993" cy="144" r="30" fill="#122B4F" stroke="#7FB4FF" stroke-width="3"/>
+    <circle cx="993" cy="144" r="16" fill="#1E4B8A"/>
+    <circle cx="993" cy="144" r="7" fill="#8CC4FF"/>
+    <circle cx="986" cy="137" r="3.5" fill="#EAF2FF" fill-opacity="0.85"/>
+    <circle cx="938" cy="72" r="5" fill="#FF5C5C"/>
+    <text x="951" y="77" fill="#FF8A8A" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="700">REC</text>
+    <rect x="958" y="256" width="70" height="8" rx="4" fill="#4C8DFF" fill-opacity="0.4"/>
+    <rect x="978" y="272" width="30" height="5" rx="2.5" fill="#4C8DFF" fill-opacity="0.25"/>
+  </g>
+
+  <!-- 信号波纹 -->
+  <g stroke="#5EA8FF" stroke-width="2.5" fill="none" stroke-linecap="round">
+    <path d="M1082 106a30 30 0 0 1 12 24" stroke-opacity="0.85"/>
+    <path d="M1096 94a48 48 0 0 1 20 40" stroke-opacity="0.55"/>
+    <path d="M1110 82a66 66 0 0 1 28 56" stroke-opacity="0.3"/>
+  </g>
+
+  <text x="1136" y="276" fill="#5E7BA8" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13" text-anchor="end">github.com/ispace-top/WiseEye</text>
+</svg>
