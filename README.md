@@ -24,6 +24,22 @@
 
 ---
 
+## 📸 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/main.png" alt="WiseEye 推流主界面" width="820">
+  <br/><sub>推流中：本地预览与 RTSP 地址（截图来自 Android 模拟器的虚拟摄像头）</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/settings-video.png" width="420" alt="视频参数设置"><br/><sub>视频参数：分辨率 / 帧率 / 码率</sub></td>
+    <td align="center"><img src="docs/screenshots/settings-service.png" width="420" alt="推流与系统设置"><br/><sub>推流与系统：RTMP / 开机自动推流</sub></td>
+  </tr>
+</table>
+
+---
+
 ## 💡 为什么是 WiseEye？
 
 | 方案 | 成本 | 协议支持 | 数据是否出内网 |
@@ -58,7 +74,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v0.1.0.apk
+adb install -r WiseEye-v1.0.0.apk
 ```
 
 > 💡 稳定版与开发版的签名可能不同，切换渠道时建议先卸载旧版本；正式分发前请按[签名配置](#cicd-自动发布)设置自己的签名密钥。
