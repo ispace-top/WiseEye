@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -28,11 +30,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var tvStatus: TextView
     private lateinit var tvUrl: TextView
+    private lateinit var tvCopy: TextView
     private lateinit var btnToggle: MaterialButton
     private lateinit var btnSettings: ImageButton
     private lateinit var btnAbout: ImageButton
-    private lateinit var btnSwitchCamera: ImageButton
-    private lateinit var btnRotate: ImageButton
+    private lateinit var btnSwitchCamera: MaterialButton
+    private lateinit var btnRotate: MaterialButton
 
     private var streaming = false
     private var pendingAutoStart = false
@@ -51,10 +54,12 @@ class MainActivity : AppCompatActivity() {
         UiUtil.enableImmersive(this)
         UiUtil.applyOrientation(this)
         setContentView(R.layout.activity_main)
+        UiUtil.applyContentInsets(findViewById(R.id.root))
 
         previewView = findViewById(R.id.previewView)
         tvStatus = findViewById(R.id.tvStatus)
         tvUrl = findViewById(R.id.tvUrl)
+        tvCopy = findViewById(R.id.tvCopy)
         btnToggle = findViewById(R.id.btnToggle)
         btnSettings = findViewById(R.id.btnSettings)
         btnAbout = findViewById(R.id.btnAbout)
@@ -70,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { startActivity(Intent(this, ConfigActivity::class.java)) }
         btnAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
         tvUrl.setOnClickListener { copyUrl() }
+        tvCopy.setOnClickListener { copyUrl() }
 
         btnSwitchCamera.setOnClickListener {
             if (streaming) {
@@ -90,6 +96,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         updateUi()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 横/竖屏各有适配布局，旋转输出方向后重建界面以载入对应资源。
+        recreate()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -174,20 +186,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateUi() {
+        val portrait = ConfigStore.rotation(this) == 90
+        btnRotate.text = if (portrait) "转为横屏" else "转为竖屏"
         if (streaming) {
             val ip = NetworkUtil.getLocalIpv4Address(this) ?: "0.0.0.0"
             val port = ConfigStore.rtspPort(this)
             val u = ConfigStore.username(this)
             val p = ConfigStore.password(this)
             tvStatus.text = "● 推流中"
-            tvStatus.setTextColor(0xFF4CAF50.toInt())
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_green))
             tvUrl.text = "rtsp://$u:$p@$ip:$port/live"
             btnToggle.text = "停止推流"
+            btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
+            tvCopy.alpha = 1f
         } else {
             tvStatus.text = "● 已停止"
-            tvStatus.setTextColor(0xFFCCCCCC.toInt())
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_white))
             tvUrl.text = "RTSP 地址将显示在这里"
             btnToggle.text = "开始推流"
+            btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_blue))
+            tvCopy.alpha = 0.35f
         }
     }
 

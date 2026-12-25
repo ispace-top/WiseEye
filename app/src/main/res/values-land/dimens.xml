@@ -1,0 +1,4 @@
+<resources>
+    <dimen name="page_side_padding">32dp</dimen>
+    <dimen name="about_side_padding">72dp</dimen>
+</resources>

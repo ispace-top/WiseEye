@@ -42,13 +42,13 @@
 
 <p align="center">
   <img src="docs/screenshots/main.png" alt="WiseEye 推流主界面" width="820">
-  <br/><sub>推流中：本地预览与 RTSP 地址（截图来自 Android 模拟器的虚拟摄像头）</sub>
+  <br/><sub>横屏输出主界面：iOS 风格悬浮控制卡片，自动适配横竖屏与挖孔安全区</sub>
 </p>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/settings-video.png" width="420" alt="视频参数设置"><br/><sub>视频参数：分辨率 / 帧率 / 码率</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-service.png" width="420" alt="推流与系统设置"><br/><sub>推流与系统：RTMP / 开机自动推流</sub></td>
+    <td align="center"><img src="docs/screenshots/settings-video.png" width="420" alt="横屏设置页"><br/><sub>横屏设置：两列分组卡片，充分利用横向空间</sub></td>
+    <td align="center"><img src="docs/screenshots/settings-service.png" width="420" alt="竖屏设置页"><br/><sub>竖屏设置：单列分组表单，自动适配屏幕方向</sub></td>
   </tr>
 </table>
 
@@ -69,6 +69,7 @@
 | 能力 | 说明 |
 | :--- | :--- |
 | 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
+| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区 |
 | 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
 | 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
@@ -88,7 +89,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.0.4.apk
+adb install -r WiseEye-v1.1.0.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
@@ -120,7 +121,7 @@ adb install -r WiseEye-v1.0.4.apk
 | 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
 | RTMP 推流地址 | 空 | 可选，填写后同时向 RTMP 服务器推流 |
 | 开机自启 | 关闭 | 开机后自动开始推流（Android 14+ 改为发通知，点击后恢复推流） |
-| 输出方向 | 横屏 | 可切换竖屏（宽高自动交换，按 CameraX 的 rotationDegrees 真实旋转编码画面） |
+| 输出方向 | 横屏 | 可切换竖屏；按提示把手机转成对应方向，横屏为双列设置、竖屏为单列布局，并自动适配安全区 |
 
 ## 🌐 端口与协议
 

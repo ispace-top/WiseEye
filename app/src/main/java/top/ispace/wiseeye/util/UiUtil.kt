@@ -5,6 +5,14 @@ import android.content.pm.ActivityInfo
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.ViewCompat
+import android.graphics.Color
+import android.os.Build
+import android.view.Window
+import android.view.WindowManager
+import android.view.View
+import androidx.core.content.ContextCompat
+import top.ispace.wiseeye.R
 import top.ispace.wiseeye.data.ConfigStore
 
 /**
@@ -12,11 +20,48 @@ import top.ispace.wiseeye.data.ConfigStore
  */
 object UiUtil {
 
+    private fun allowCutoutContent(window: Window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val attrs = window.attributes
+            attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = attrs
+        }
+    }
+
     /** 沉浸式全屏：隐藏状态栏与导航栏，滑动临时显示 */
     fun enableImmersive(activity: Activity) {
+        allowCutoutContent(activity.window)
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    /** 浅色设置 / 关于页：状态栏和导航栏与 iOS systemGroupedBackground 对齐。 */
+    fun applyLightSystemBars(activity: Activity) {
+        allowCutoutContent(activity.window)
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        val window = activity.window
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = true
+    }
+
+    /**
+     * edge-to-edge 后，把状态栏 / 导航栏 / 挖孔安全区做 padding 加在根布局上。
+     * 根布局自身的背景色会继续铺满这些区域，避免横屏时挖孔处出现黑条。
+     */
+    fun applyContentInsets(root: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     /** 界面方向跟随旋转设置（横屏/竖屏） */

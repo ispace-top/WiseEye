@@ -1,3 +1,12 @@
 <resources>
-    <style name="Theme.IPCam" parent="Theme.Material3.Dark.NoActionBar" />
+    <style name="Theme.IPCam" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/ios_blue</item>
+        <item name="colorOnPrimary">@color/ios_white</item>
+        <item name="colorSecondary">@color/ios_blue</item>
+        <item name="android:windowBackground">@color/ios_grouped_bg</item>
+        <item name="android:colorBackground">@color/ios_grouped_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>
