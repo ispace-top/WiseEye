@@ -1,8 +1,10 @@
 package top.ispace.wiseeye.stream
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.util.Log
 import android.util.Size
+import android.view.Display
 import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -117,6 +119,13 @@ class CameraManager(private val context: Context) {
                 val camera = p.bindToLifecycle(lo, selector, *useCases.toTypedArray())
                 zoomController = ZoomControllerFactory.create(camera)
                 zoomController?.let { onZoomReady?.invoke(it) }
+                try {
+                    val ri = encoderPreview.resolutionInfo
+                    val dm = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                    OrientationDebug.camera = "cfg=$rotation tr=$targetRotation sensor=${camera.cameraInfo.sensorRotationDegrees} disp=$dm riRes=${ri?.resolution} riRot=${ri?.rotationDegrees} out=${outW}x${outH}"
+                } catch (e: Exception) {
+                    OrientationDebug.camera = "diag:${e.message}"
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "camera bind failed", e)
                 glRenderer?.release()
