@@ -81,10 +81,11 @@ class CameraManager(private val context: Context) {
             try {
                 val p = future.get()
                 provider = p
-                // CameraX 的 targetRotation 是「相对设备自然方向」的。自然方向(0) = 竖屏，
-                // 90 = 横屏；之前把两者用反了。实际的像素旋转由 CameraGlRenderer 按
-                // SurfaceRequest.TransformationInfo.rotationDegrees 完成。
-                val targetRotation = if (rotation == 90) Surface.ROTATION_0 else Surface.ROTATION_90
+                // 用户会按输出方向把手机转成横 / 竖使用（本 App 的 requestedOrientation 也同步切换）。
+                // 横屏(config=0，手机横放) → target 0，CameraX rotationDegrees=90；
+                // 竖屏(config=90，手机竖放) → target 90，rotationDegrees=0。
+                // CameraGlRenderer 再按这个角度做像素级旋转和居中裁剪。
+                val targetRotation = if (rotation == 90) Surface.ROTATION_90 else Surface.ROTATION_0
                 val rawW = width.coerceAtLeast(1)
                 val rawH = height.coerceAtLeast(1)
                 val resSelector = ResolutionSelector.Builder()
