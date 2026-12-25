@@ -42,7 +42,7 @@
 
 <p align="center">
   <img src="docs/screenshots/main.png" alt="WiseEye 推流主界面" width="820">
-  <br/><sub>横屏输出主界面：iOS 风格悬浮控制卡片，自动适配横竖屏与挖孔安全区</sub>
+  <br/><sub>横屏输出主界面：紧凑悬浮控制条，推流时 4.5 秒无操作自动隐藏，轻点画面恢复</sub>
 </p>
 
 <table>
@@ -69,7 +69,7 @@
 | 能力 | 说明 |
 | :--- | :--- |
 | 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
-| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区 |
+| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；推流中 4.5 秒无操作自动隐藏主界面控制层，轻点预览恢复，最大化画面可视面积 |
 | 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
 | 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
@@ -89,7 +89,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.1.0.apk
+adb install -r WiseEye-v1.1.1.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
