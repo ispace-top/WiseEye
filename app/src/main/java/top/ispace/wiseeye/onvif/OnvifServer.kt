@@ -42,7 +42,8 @@ class OnvifServer(
     } ?: "1.0.0"
     private val serialNumber = "SN-" + (context?.let { ConfigStore.deviceUuid(it) } ?: run {
         @Suppress("DEPRECATION")
-        Build.SERIAL.takeIf { serial -> serial.isNotBlank() && serial != "unknown" } ?: "UNKNOWN"
+        val legacySerial: String? = Build.SERIAL
+        legacySerial?.takeIf { it.isNotBlank() && it != "unknown" } ?: "UNKNOWN"
     })
 
     private var serverSocket: ServerSocket? = null
@@ -213,6 +214,10 @@ class OnvifServer(
             "<tt:Month>${cal.get(Calendar.MONTH) + 1}</tt:Month>" +
             "<tt:Day>${cal.get(Calendar.DAY_OF_MONTH)}</tt:Day></tt:Date>"
 
+    private fun utcNow(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
     private fun systemDateAndTimeResponse(): String {
         val now = System.currentTimeMillis()
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).also { it.timeInMillis = now }
@@ -257,6 +262,8 @@ class OnvifServer(
 <tt:RelativeZoomTranslationSpace><tt:URI>http://www.onvif.org/ver10/tptz/ZoomTranslationGenericSpace</tt:URI><tt:XRange><tt:Min>-1</tt:Min><tt:Max>1</tt:Max></tt:XRange></tt:RelativeZoomTranslationSpace>
 <tt:ContinuousZoomVelocitySpace><tt:URI>http://www.onvif.org/ver10/tptz/ZoomVelocityGenericSpace</tt:URI><tt:XRange><tt:Min>-1</tt:Min><tt:Max>1</tt:Max></tt:XRange></tt:ContinuousZoomVelocitySpace>
 </tt:SupportedPTZSpaces>
+<tt:MaximumNumberOfPresets>0</tt:MaximumNumberOfPresets>
+<tt:HomeSupported>false</tt:HomeSupported>
 </tptz:PTZNode>
 </tptz:GetNodesResponse>"""
     )
@@ -265,6 +272,7 @@ class OnvifServer(
         """<tptz:GetConfigurationsResponse>
 <tptz:PTZConfiguration token="PTZToken">
 <tt:Name>ZoomOnly</tt:Name>
+<tt:UseCount>1</tt:UseCount>
 <tt:NodeToken>PTZNodeToken</tt:NodeToken>
 <tt:DefaultAbsoluteZoomPositionSpace>http://www.onvif.org/ver10/tptz/ZoomPositionGenericSpace</tt:DefaultAbsoluteZoomPositionSpace>
 <tt:DefaultContinuousZoomVelocitySpace>http://www.onvif.org/ver10/tptz/ZoomVelocityGenericSpace</tt:DefaultContinuousZoomVelocitySpace>
@@ -279,6 +287,7 @@ class OnvifServer(
 <tt:AbsoluteZoomPositionSpace><tt:URI>http://www.onvif.org/ver10/tptz/ZoomPositionGenericSpace</tt:URI><tt:XRange><tt:Min>0</tt:Min><tt:Max>1</tt:Max></tt:XRange></tt:AbsoluteZoomPositionSpace>
 <tt:ContinuousZoomVelocitySpace><tt:URI>http://www.onvif.org/ver10/tptz/ZoomVelocityGenericSpace</tt:URI><tt:XRange><tt:Min>-1</tt:Min><tt:Max>1</tt:Max></tt:XRange></tt:ContinuousZoomVelocitySpace>
 </tt:Spaces>
+<tt:PTZTimeout><tt:Min>PT1S</tt:Min><tt:Max>PT60S</tt:Max></tt:PTZTimeout>
 </tptz:PTZConfigurationOptions>
 </tptz:GetConfigurationOptionsResponse>"""
     )
@@ -287,7 +296,7 @@ class OnvifServer(
         val pos = currentZoomPosition()
         return envelope(
             """<tptz:GetStatusResponse>
-<tptz:PTZStatus><tt:Position><tt:Zoom x="$pos"/></tt:Position></tptz:PTZStatus>
+<tptz:PTZStatus><tt:Position><tt:Zoom x="$pos"/></tt:Position><tt:UtcTime>${utcNow()}</tt:UtcTime></tptz:PTZStatus>
 </tptz:GetStatusResponse>"""
         )
     }
@@ -337,7 +346,7 @@ class OnvifServer(
     private fun capabilitiesResponse(): String = envelope(
         """<tds:GetCapabilitiesResponse>
 <tds:Capabilities>
-<tt:Device><tt:XAddr>${deviceUrl()}</tt:XAddr><tt:Network><tt:IPFilter>false</tt:IPFilter></tt:Network><tt:System><tt:DiscoveryResolve>true</tt:DiscoveryResolve><tt:DiscoveryBye>true</tt:DiscoveryBye></tt:System></tt:Device>
+<tt:Device><tt:XAddr>${deviceUrl()}</tt:XAddr><tt:Network><tt:IPFilter>false</tt:IPFilter></tt:Network><tt:System><tt:DiscoveryResolve>true</tt:DiscoveryResolve><tt:DiscoveryBye>true</tt:DiscoveryBye><tt:RemoteDiscovery>false</tt:RemoteDiscovery><tt:SystemBackup>false</tt:SystemBackup><tt:SystemLogging>false</tt:SystemLogging><tt:FirmwareUpgrade>false</tt:FirmwareUpgrade><tt:SupportedVersions><tt:Major>2</tt:Major><tt:Minor>6</tt:Minor></tt:SupportedVersions></tt:System></tt:Device>
 <tt:Media><tt:XAddr>${mediaUrl()}</tt:XAddr><tt:StreamingCapabilities><tt:RTPMulticast>false</tt:RTPMulticast><tt:RTP_TCP>true</tt:RTP_TCP><tt:RTP_RTSP_TCP>true</tt:RTP_RTSP_TCP></tt:StreamingCapabilities></tt:Media>
 <tt:PTZ><tt:XAddr>${ptzUrl()}</tt:XAddr></tt:PTZ>
 </tds:Capabilities>
@@ -354,11 +363,9 @@ class OnvifServer(
 
     private fun scopesResponse(): String = envelope(
         """<tds:GetScopesResponse>
-<tds:Scopes>
-<tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/type/video_encoder</tt:ScopeItem>
-<tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/Streaming</tt:ScopeItem>
-<tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/$manufacturer</tt:ScopeItem>
-</tds:Scopes>
+<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/type/video_encoder</tt:ScopeItem></tds:Scopes>
+<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/Streaming</tt:ScopeItem></tds:Scopes>
+<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/$manufacturer</tt:ScopeItem></tds:Scopes>
 </tds:GetScopesResponse>"""
     )
 
@@ -376,9 +383,9 @@ class OnvifServer(
 <trt:Profiles token="MainProfile" fixed="true">
 <tt:Name>MainProfile</tt:Name>
 <tt:VideoSourceConfiguration token="VideoSourceToken"><tt:Name>VideoSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>VideoSourceToken</tt:SourceToken><tt:Bounds x="0" y="0" width="$width" height="$height"/></tt:VideoSourceConfiguration>
-<tt:VideoEncoderConfiguration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:VideoEncoderConfiguration>
 <tt:AudioSourceConfiguration token="AudioSourceToken"><tt:Name>AudioSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>AudioSourceToken</tt:SourceToken></tt:AudioSourceConfiguration>
-<tt:AudioEncoderConfiguration token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate></tt:AudioEncoderConfiguration>
+<tt:VideoEncoderConfiguration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:VideoEncoderConfiguration>
+<tt:AudioEncoderConfiguration token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:AudioEncoderConfiguration>
 </trt:Profiles>
 </trt:GetProfilesResponse>"""
     )
@@ -407,12 +414,12 @@ class OnvifServer(
 <tt:QualityRange><tt:Min>1</tt:Min><tt:Max>5</tt:Max></tt:QualityRange>
 <tt:H264>
 <tt:ResolutionsAvailable><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:ResolutionsAvailable>
+<tt:GovLengthRange><tt:Min>10</tt:Min><tt:Max>60</tt:Max></tt:GovLengthRange>
 <tt:FrameRateRange><tt:Min>15</tt:Min><tt:Max>30</tt:Max></tt:FrameRateRange>
 <tt:EncodingIntervalRange><tt:Min>1</tt:Min><tt:Max>1</tt:Max></tt:EncodingIntervalRange>
-<tt:BitrateRange><tt:Min>512000</tt:Min><tt:Max>4096000</tt:Max></tt:BitrateRange>
-<tt:GovLengthRange><tt:Min>10</tt:Min><tt:Max>60</tt:Max></tt:GovLengthRange>
 <tt:H264ProfilesSupported>Baseline</tt:H264ProfilesSupported>
 <tt:H264ProfilesSupported>Main</tt:H264ProfilesSupported>
+<tt:H264ProfilesSupported>High</tt:H264ProfilesSupported>
 </tt:H264>
 </trt:Options>
 </trt:GetVideoEncoderConfigurationOptionsResponse>"""
@@ -432,13 +439,13 @@ class OnvifServer(
 
     private fun videoEncoderConfigurationResponse(): String = envelope(
         """<trt:GetVideoEncoderConfigurationResponse>
-<trt:Configuration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configuration>
+<trt:Configuration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configuration>
 </trt:GetVideoEncoderConfigurationResponse>"""
     )
 
     private fun videoEncoderConfigurationsResponse(): String = envelope(
         """<trt:GetVideoEncoderConfigurationsResponse>
-<trt:Configurations token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configurations>
+<trt:Configurations token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configurations>
 </trt:GetVideoEncoderConfigurationsResponse>"""
     )
 
@@ -456,13 +463,13 @@ class OnvifServer(
 
     private fun audioEncoderConfigurationResponse(): String = envelope(
         """<trt:GetAudioEncoderConfigurationResponse>
-<trt:Configuration token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate></trt:Configuration>
+<trt:Configuration token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configuration>
 </trt:GetAudioEncoderConfigurationResponse>"""
     )
 
     private fun audioEncoderConfigurationsResponse(): String = envelope(
         """<trt:GetAudioEncoderConfigurationsResponse>
-<trt:Configurations token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate></trt:Configurations>
+<trt:Configurations token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configurations>
 </trt:GetAudioEncoderConfigurationsResponse>"""
     )
 
