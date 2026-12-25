@@ -3,6 +3,7 @@ package top.ispace.wiseeye
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import top.ispace.wiseeye.util.UiUtil
@@ -11,9 +12,12 @@ class AboutActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiUtil.enableImmersive(this)
         UiUtil.applyOrientation(this)
         setContentView(R.layout.activity_about)
+        UiUtil.applyLightSystemBars(this)
+        UiUtil.applyContentInsets(findViewById(R.id.root))
+
+        findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
 
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
@@ -22,10 +26,10 @@ class AboutActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tvVersion).text = "版本 $version"
 
-        findViewById<TextView>(R.id.tvGithub).setOnClickListener {
+        findViewById<View>(R.id.rowGithub).setOnClickListener {
             openUrl("https://github.com/ispace-top")
         }
-        findViewById<TextView>(R.id.tvHomepage).setOnClickListener {
+        findViewById<View>(R.id.rowHomepage).setOnClickListener {
             openUrl("https://ispace.top")
         }
     }

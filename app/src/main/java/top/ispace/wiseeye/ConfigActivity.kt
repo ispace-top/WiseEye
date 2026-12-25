@@ -3,11 +3,12 @@ package top.ispace.wiseeye
 import android.content.Intent
 import android.os.Bundle
 import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.EditText
+import android.view.View
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.util.UiUtil
 import com.google.android.material.button.MaterialButton
@@ -28,14 +29,16 @@ class ConfigActivity : AppCompatActivity() {
     private lateinit var etPassword: EditText
     private lateinit var etRtmp: EditText
     private lateinit var etPort: EditText
-    private lateinit var cbAutoStart: CheckBox
+    private lateinit var cbAutoStart: SwitchCompat
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiUtil.enableImmersive(this)
         UiUtil.applyOrientation(this)
         setContentView(R.layout.activity_config)
+        UiUtil.applyLightSystemBars(this)
+        UiUtil.applyContentInsets(findViewById(R.id.root))
 
+        findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         spResolution = findViewById(R.id.spResolution)
         spFps = findViewById(R.id.spFps)
         etBitrate = findViewById(R.id.etBitrate)
@@ -48,15 +51,15 @@ class ConfigActivity : AppCompatActivity() {
 
         // 分辨率
         spResolution.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item, resolutions.map { it.first }
-        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            this, R.layout.item_spinner_value, resolutions.map { it.first }
+        ).apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
         val curW = ConfigStore.width(this)
         val curH = ConfigStore.height(this)
         spResolution.setSelection(resolutions.indexOfFirst { it.second.first == curW && it.second.second == curH }.coerceAtLeast(0))
 
         // 帧率
-        spFps.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, fpsList.map { it.toString() })
-            .apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spFps.adapter = ArrayAdapter(this, R.layout.item_spinner_value, fpsList.map { it.toString() })
+            .apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
         spFps.setSelection(fpsList.indexOf(ConfigStore.fps(this)).coerceAtLeast(0))
 
         // 当前值
@@ -94,7 +97,7 @@ class ConfigActivity : AppCompatActivity() {
             finish()
         }
 
-        findViewById<MaterialButton>(R.id.btnAbout).setOnClickListener {
+        findViewById<View>(R.id.btnAbout).setOnClickListener {
             startActivity(Intent(this, AboutActivity::class.java))
         }
     }
