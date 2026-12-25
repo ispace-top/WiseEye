@@ -37,10 +37,14 @@ class AudioEncoder {
             val inIdx = c.dequeueInputBuffer(10_000)
             if (inIdx >= 0) {
                 val buf = c.getInputBuffer(inIdx)
-                if (buf != null && pcm.size <= buf.remaining()) {
+                if (buf == null) {
+                    // 已 dequeue 的 buffer 必须归还，否则 codec 的输入 buffer 池会被耗尽。
+                    c.queueInputBuffer(inIdx, 0, 0, ptsUs, 0)
+                } else {
                     buf.clear()
-                    buf.put(pcm)
-                    c.queueInputBuffer(inIdx, 0, pcm.size, ptsUs, 0)
+                    val toQueue = minOf(pcm.size, buf.remaining())
+                    buf.put(pcm, 0, toQueue)
+                    c.queueInputBuffer(inIdx, 0, toQueue, ptsUs, 0)
                 }
             }
         } catch (e: Exception) {

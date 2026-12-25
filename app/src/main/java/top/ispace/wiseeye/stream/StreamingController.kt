@@ -1,6 +1,7 @@
 package top.ispace.wiseeye.stream
 
 import android.content.Context
+import android.util.Log
 import android.view.Surface
 import androidx.lifecycle.LifecycleOwner
 import top.ispace.wiseeye.data.ConfigStore
@@ -55,16 +56,19 @@ class StreamingController(private val context: Context) {
             val rtmpUrl = ConfigStore.rtmpUrl(context)
             if (rtmpUrl.isNotBlank()) {
                 val pusher = RtmpPusher()
-                if (pusher.connect(rtmpUrl)) {
-                    mux.addVideo(pusher)
-                    mux.addAudio(pusher)
+                mux.addVideo(pusher)
+                mux.addAudio(pusher)
+                // start() 只解析 URL 并在独立线程连接，绝不在主线程做 Socket I/O。
+                if (pusher.start(rtmpUrl)) {
+                    pusher.onError = { msg -> Log.e(TAG, "RTMP: $msg") }
                     rtmpPusher = pusher
                 } else {
-                    pusher.close()
+                    Log.e(TAG, "invalid RTMP URL: $rtmpUrl")
                 }
             }
 
             val enc = VideoEncoder()
+            enc.onError = { msg -> onError?.invoke(msg) }
             val surface = enc.start(encW, encH, fps, bitrate, mux)
             encoder = enc
 
@@ -75,16 +79,23 @@ class StreamingController(private val context: Context) {
             recorder.start(audioEnc)
             audioRecorder = recorder
 
-            val onvif = OnvifServer(rtspPort = port, width = encW, height = encH, fps = fps, username = username, password = password)
+            val onvif = OnvifServer(
+                rtspPort = port, width = encW, height = encH, fps = fps,
+                username = username, password = password, context = context
+            )
             onvif.start()
             onvifServer = onvif
-            val ws = WsDiscoveryServer { "http://${NetworkUtil.getLocalIpv4Address() ?: "0.0.0.0"}:8000/onvif/device_service" }
+            val ws = WsDiscoveryServer(
+                xAddrsProvider = { "http://${NetworkUtil.getLocalIpv4Address(context) ?: "0.0.0.0"}:8000/onvif/device_service" },
+                uuid = "urn:uuid:" + ConfigStore.deviceUuid(context)
+            )
             ws.start()
             wsDiscovery = ws
 
             val cam = CameraManager(context)
             cam.onZoomReady = { zc -> onvif.setZoomController(zc) }
-            cam.bind(surface, lifecycleOwner, rotation = if (rotation == 90) Surface.ROTATION_90 else Surface.ROTATION_0)
+            cam.onError = { msg -> onError?.invoke(msg) }
+            cam.bind(surface, lifecycleOwner, rotation = rotation, width = width, height = height)
             cameraManager = cam
 
             isStreaming = true
@@ -96,7 +107,7 @@ class StreamingController(private val context: Context) {
 
     fun stop() {
         isStreaming = false
-        rtmpPusher?.close()
+        rtmpPusher?.stop()
         wsDiscovery?.stop()
         onvifServer?.stop()
         cameraManager?.unbind()
@@ -131,5 +142,9 @@ class StreamingController(private val context: Context) {
 
     fun refreshCamera() {
         cameraManager?.refresh()
+    }
+
+    companion object {
+        private const val TAG = "StreamingController"
     }
 }

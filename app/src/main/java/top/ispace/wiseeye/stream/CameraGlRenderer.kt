@@ -1,0 +1,284 @@
+package top.ispace.wiseeye.stream
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.Surface
+import androidx.camera.core.SurfaceRequest
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.Executor
+
+/**
+ * CameraX Preview 的 SurfaceRequest → OpenGL 旋转/镜像 → MediaCodec input Surface。
+ *
+ * CameraX 的 Preview.setTargetRotation 只会下发 SurfaceRequest.TransformationInfo，
+ * 对 MediaCodec 这类 Surface 不会自动旋转像素——应用必须按 rotationDegrees 自己转。
+ * 这个类在独立 GL 线程上把相机纹理按 rotationDegrees 顺时针旋转后画到编码器 Surface。
+ */
+class CameraGlRenderer(
+    private val outputSurface: Surface,
+    private val outWidth: Int,
+    private val outHeight: Int,
+    private val mirrorFront: Boolean = false
+) {
+    private val thread = HandlerThread("WiseEyeGl").also { it.start() }
+    private val handler = Handler(thread.looper)
+
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var program = 0
+    private var textureId = 0
+    private val texMatrix = FloatArray(16)
+    private var positionBuffer: FloatBuffer? = null
+    private var texCoordBuffer: FloatBuffer? = null
+    private var posLoc = -1
+    private var texLoc = -1
+    private var texMatrixLoc = -1
+    private var rotationLoc = -1
+    private var mirrorLoc = -1
+
+    private var surfaceTexture: SurfaceTexture? = null
+    private var currentRequest: SurfaceRequest? = null
+    private var rotationDegrees = 0
+    private var mirror = false
+    private var released = false
+    private var initialized = false
+
+    init {
+        handler.post { initialize() }
+    }
+
+    fun attach(request: SurfaceRequest, executor: Executor) {
+        handler.post {
+            if (released) return@post
+            if (!initialized) {
+                request.willNotProvideSurface()
+                return@post
+            }
+            currentRequest?.clearTransformationInfoListener()
+            try {
+                surfaceTexture?.release()
+            } catch (_: Exception) {
+            }
+            surfaceTexture = null
+
+            if (textureId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                textureId = 0
+            }
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            textureId = tex[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+
+            val st = SurfaceTexture(textureId)
+            st.setDefaultBufferSize(request.resolution.width, request.resolution.height)
+            st.setOnFrameAvailableListener({ _ -> handler.post { onFrameAvailable() } }, handler)
+            surfaceTexture = st
+            currentRequest = request
+            rotationDegrees = 0
+            mirror = mirrorFront
+
+            request.setTransformationInfoListener(executor) { info ->
+                handler.post { rotationDegrees = info.rotationDegrees }
+            }
+
+            val surface = Surface(st)
+            request.provideSurface(surface, executor) {
+                try {
+                    surface.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun initialize() {
+        try {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (display == EGL14.EGL_NO_DISPLAY) throw RuntimeException("eglGetDisplay failed")
+            val version = IntArray(2)
+            if (!EGL14.eglInitialize(display, version, 0, version, 1)) throw RuntimeException("eglInitialize failed")
+
+            val configAttrs = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGLExt.EGL_RECORDABLE_ANDROID, 1,
+                EGL14.EGL_NONE
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val num = IntArray(1)
+            EGL14.eglChooseConfig(display, configAttrs, 0, configs, 0, 1, num, 0)
+            val config = configs[0] ?: throw RuntimeException("no EGL config")
+            val contextAttrs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttrs, 0)
+            if (context == EGL14.EGL_NO_CONTEXT) throw RuntimeException("eglCreateContext failed")
+            eglSurface = EGL14.eglCreateWindowSurface(display, config, outputSurface, intArrayOf(EGL14.EGL_NONE), 0)
+            if (eglSurface == EGL14.EGL_NO_SURFACE) throw RuntimeException("eglCreateWindowSurface failed")
+            if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) throw RuntimeException("eglMakeCurrent failed")
+
+            program = buildProgram()
+            posLoc = GLES20.glGetAttribLocation(program, "aPosition")
+            texLoc = GLES20.glGetAttribLocation(program, "aTexCoord")
+            texMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
+            rotationLoc = GLES20.glGetUniformLocation(program, "uRotation")
+            mirrorLoc = GLES20.glGetUniformLocation(program, "uMirror")
+            val fpp = 4 * 4
+            positionBuffer = ByteBuffer.allocateDirect(4 * 2 * fpp).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { it.position(0) }
+            texCoordBuffer = ByteBuffer.allocateDirect(4 * 2 * fpp).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                .put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)).also { it.position(0) }
+            initialized = true
+            Log.i(TAG, "GL renderer ready (${outWidth}x${outHeight})")
+        } catch (e: Exception) {
+            Log.e(TAG, "GL initialize failed", e)
+            initialized = false
+        }
+    }
+
+    private fun onFrameAvailable() {
+        if (released) return
+        val st = surfaceTexture ?: return
+        try {
+            st.updateTexImage()
+            st.getTransformMatrix(texMatrix)
+            drawFrame(st.timestamp)
+        } catch (e: Exception) {
+            Log.e(TAG, "draw frame failed", e)
+        }
+    }
+
+    private fun drawFrame(timestampNanos: Long) {
+        GLES20.glViewport(0, 0, outWidth, outHeight)
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
+        // rotationDegrees 是顺时针，GL 的 ys-up 坐标里用负角等价。
+        GLES20.glUniform1f(rotationLoc, -rotationDegrees.toFloat())
+        GLES20.glUniform1f(mirrorLoc, if (mirror) -1f else 1f)
+        GLES20.glEnableVertexAttribArray(posLoc)
+        GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
+        GLES20.glEnableVertexAttribArray(texLoc)
+        GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posLoc)
+        GLES20.glDisableVertexAttribArray(texLoc)
+
+        if (timestampNanos > 0) EGLExt.eglPresentationTimeANDROID(display, eglSurface, timestampNanos)
+        if (!EGL14.eglSwapBuffers(display, eglSurface)) {
+            Log.w(TAG, "eglSwapBuffers failed: ${EGL14.eglGetError()}")
+        }
+    }
+
+    private fun buildProgram(): Int {
+        val vs = """
+            attribute vec4 aPosition;
+            attribute vec2 aTexCoord;
+            uniform mat4 uTexMatrix;
+            uniform float uRotation;
+            uniform float uMirror;
+            varying vec2 vTexCoord;
+            void main() {
+                float rad = radians(uRotation);
+                float c = cos(rad);
+                float s = sin(rad);
+                vec2 p = vec2(aPosition.x * c - aPosition.y * s,
+                              aPosition.x * s + aPosition.y * c);
+                p.x *= uMirror;
+                gl_Position = vec4(p, 0.0, 1.0);
+                vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+            }
+        """.trimIndent()
+        val fs = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTexCoord;
+            uniform samplerExternalOES sTexture;
+            void main() {
+                gl_FragColor = texture2D(sTexture, vTexCoord);
+            }
+        """.trimIndent()
+        val v = compile(GLES20.GL_VERTEX_SHADER, vs)
+        val f = compile(GLES20.GL_FRAGMENT_SHADER, fs)
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, v)
+        GLES20.glAttachShader(p, f)
+        GLES20.glLinkProgram(p)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            throw RuntimeException("program link failed: ${GLES20.glGetProgramInfoLog(p)}")
+        }
+        GLES20.glDeleteShader(v)
+        GLES20.glDeleteShader(f)
+        return p
+    }
+
+    private fun compile(type: Int, src: String): Int {
+        val s = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(s, src)
+        GLES20.glCompileShader(s)
+        val ok = IntArray(1)
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) throw RuntimeException("shader compile failed: ${GLES20.glGetShaderInfoLog(s)}")
+        return s
+    }
+
+    fun release() {
+        released = true
+        handler.post { cleanup() }
+        thread.quitSafely()
+    }
+
+    private fun cleanup() {
+        try {
+            currentRequest?.clearTransformationInfoListener()
+            currentRequest = null
+            surfaceTexture?.setOnFrameAvailableListener(null)
+            surfaceTexture?.release()
+            surfaceTexture = null
+            if (program != 0) GLES20.glDeleteProgram(program)
+            if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+            program = 0
+            textureId = 0
+            if (display != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
+                if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                EGL14.eglTerminate(display)
+            }
+            eglSurface = EGL14.EGL_NO_SURFACE
+            context = EGL14.EGL_NO_CONTEXT
+            display = EGL14.EGL_NO_DISPLAY
+        } catch (e: Exception) {
+            Log.w(TAG, "GL cleanup error", e)
+        }
+    }
+
+    companion object {
+        private const val TAG = "CameraGlRenderer"
+    }
+}

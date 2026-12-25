@@ -1,8 +1,10 @@
 package top.ispace.wiseeye.onvif
 
+import android.content.Context
 import android.os.Build
 import android.util.Base64
 import android.util.Log
+import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.stream.ZoomController
 import top.ispace.wiseeye.util.NetworkUtil
 import java.io.BufferedInputStream
@@ -10,6 +12,9 @@ import java.io.BufferedOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
 
 /**
  * 轻量 ONVIF HTTP/SOAP 服务端（NVT 设备角色，Profile S 子集）。
@@ -22,13 +27,23 @@ class OnvifServer(
     private val height: Int = 720,
     private val fps: Int = 25,
     private val username: String = "admin",
-    private val password: String = "admin123"
+    private val password: String = "admin123",
+    private val context: Context? = null
 ) {
 
     private val manufacturer = "ispace"
-    private val model = "WiseEye " + Build.MODEL
-    private val firmwareVersion = "1.0.0"
-    private val serialNumber = "SN-" + (Build.SERIAL?.takeIf { it.isNotBlank() } ?: "UNKNOWN")
+    private val model = xmlEscape("WiseEye " + Build.MODEL)
+    private val firmwareVersion = context?.let {
+        try {
+            it.packageManager.getPackageInfo(it.packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+    } ?: "1.0.0"
+    private val serialNumber = "SN-" + (context?.let { ConfigStore.deviceUuid(it) } ?: run {
+        @Suppress("DEPRECATION")
+        Build.SERIAL.takeIf { serial -> serial.isNotBlank() && serial != "unknown" } ?: "UNKNOWN"
+    })
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -69,10 +84,14 @@ class OnvifServer(
 
     private fun handleClient(socket: Socket) {
         try {
+            try { socket.soTimeout = 15000 } catch (_: Exception) {}
             val input = BufferedInputStream(socket.getInputStream())
             val body = readHttpBody(input) ?: return
             val bodyStr = String(body, Charsets.UTF_8)
-            val response = if (verifyWsSecurity(bodyStr)) dispatch(bodyStr) else faultResponse("Not authorized")
+            // ONVIF 规范把 GetSystemDateAndTime（以及 GetServices 等）归为 PRE_AUTH，
+            // 客户端发现设备后通常会先匿名调用它来校时。
+            val allowed = isPreAuthAction(bodyStr) || verifyWsSecurity(bodyStr)
+            val response = if (allowed) dispatch(bodyStr) else faultResponse("Not authorized")
             val responseBody = response.toByteArray()
             val output = BufferedOutputStream(socket.getOutputStream())
             val head = "HTTP/1.1 200 OK\r\n" +
@@ -100,6 +119,7 @@ class OnvifServer(
             if (b == -1) return null
             val c = b.toChar()
             sb.append(c)
+            if (sb.length > MAX_HTTP_HEADER_BYTES) return null
             // 检测空行（\r\n\r\n 或 \n\n）
             if (c == '\n' && (lastChar == '\n' || (sb.length >= 2 && sb[sb.length - 2] == '\r' && sb.length >= 4 && sb.toString().endsWith("\r\n\r\n")))) break
             lastChar = c
@@ -108,7 +128,7 @@ class OnvifServer(
         val cl = headers.lineSequence()
             .firstOrNull { it.startsWith("Content-Length", ignoreCase = true) }
             ?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-        if (cl <= 0) return null
+        if (cl <= 0 || cl > MAX_HTTP_BODY_BYTES) return null
         val body = ByteArray(cl)
         var read = 0
         while (read < cl) {
@@ -119,8 +139,12 @@ class OnvifServer(
         return body
     }
 
+    private fun isPreAuthAction(body: String): Boolean =
+        body.contains("GetSystemDateAndTime") || body.contains("GetServices")
+
     private fun dispatch(body: String): String {
         return when {
+            body.contains("GetSystemDateAndTime") -> systemDateAndTimeResponse()
             body.contains("GetDeviceInformation") -> deviceInfoResponse()
             body.contains("GetCapabilities") -> capabilitiesResponse()
             body.contains("GetServices") -> servicesResponse()
@@ -128,7 +152,7 @@ class OnvifServer(
             body.contains("GetNetworkInterfaces") -> networkInterfacesResponse()
             body.contains("GetProfiles") -> profilesResponse()
             body.contains("GetStreamUri") -> streamUriResponse()
-            body.contains("GetSnapshotUri") -> snapshotUriResponse()
+            body.contains("GetSnapshotUri") -> faultResponse("The action requested is not supported")
             body.contains("GetVideoSources") -> videoSourcesResponse()
             body.contains("GetVideoSourceConfigurations") -> videoSourceConfigurationsResponse()
             body.contains("GetVideoSourceConfiguration") -> videoSourceConfigurationResponse()
@@ -159,11 +183,56 @@ class OnvifServer(
         if (pw == password) return true // PasswordText 兼容
         val nonceB64 = extractTag(body, "Nonce") ?: return false
         val created = extractTag(body, "Created") ?: return false
+        if (!isFreshCreated(created)) return false
         val nonce = Base64.decode(nonceB64, Base64.NO_WRAP)
         val hashInput = nonce + created.toByteArray(Charsets.UTF_8) + password.toByteArray(Charsets.UTF_8)
         val digest = MessageDigest.getInstance("SHA-1").digest(hashInput)
         val expected = Base64.encodeToString(digest, Base64.NO_WRAP)
         return expected == pw
+    }
+
+    private fun isFreshCreated(created: String): Boolean = try {
+        val ms = javax.xml.datatype.DatatypeFactory.newInstance()
+            .newXMLGregorianCalendar(created).toGregorianCalendar().timeInMillis
+        kotlin.math.abs(System.currentTimeMillis() - ms) <= CREATED_TOLERANCE_MS
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun xmlEscape(s: String): String = s
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;").replace("'", "&apos;")
+
+    private fun pad2(v: Int): String = v.toString().padStart(2, '0')
+
+    private fun dateTimeXml(cal: Calendar): String =
+        "<tt:Time><tt:Hour>${pad2(cal.get(Calendar.HOUR_OF_DAY))}</tt:Hour>" +
+            "<tt:Minute>${pad2(cal.get(Calendar.MINUTE))}</tt:Minute>" +
+            "<tt:Second>${pad2(cal.get(Calendar.SECOND))}</tt:Second></tt:Time>" +
+            "<tt:Date><tt:Year>${cal.get(Calendar.YEAR)}</tt:Year>" +
+            "<tt:Month>${cal.get(Calendar.MONTH) + 1}</tt:Month>" +
+            "<tt:Day>${cal.get(Calendar.DAY_OF_MONTH)}</tt:Day></tt:Date>"
+
+    private fun systemDateAndTimeResponse(): String {
+        val now = System.currentTimeMillis()
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).also { it.timeInMillis = now }
+        val local = Calendar.getInstance().also { it.timeInMillis = now }
+        val offsetMinutes = TimeZone.getDefault().getOffset(now) / 60000
+        val sign = if (offsetMinutes >= 0) "+" else "-"
+        val abs = kotlin.math.abs(offsetMinutes)
+        val tz = "UTC$sign${pad2(abs / 60)}:${pad2(abs % 60)}"
+        val dst = if (TimeZone.getDefault().inDaylightTime(Date(now))) "true" else "false"
+        return envelope(
+            """<tds:GetSystemDateAndTimeResponse>
+<tds:SystemDateAndTime>
+<tt:DateTimeType>Manual</tt:DateTimeType>
+<tt:DaylightSavings>$dst</tt:DaylightSavings>
+<tt:TimeZone><tt:TZ>$tz</tt:TZ></tt:TimeZone>
+<tt:UTCDateTime>${dateTimeXml(utc)}</tt:UTCDateTime>
+<tt:LocalDateTime>${dateTimeXml(local)}</tt:LocalDateTime>
+</tds:SystemDateAndTime>
+</tds:GetSystemDateAndTimeResponse>"""
+        )
     }
 
     private fun extractTag(body: String, tag: String): String? {
@@ -409,7 +478,7 @@ $bodyXml
 </env:Body>
 </env:Envelope>"""
 
-    private fun ip(): String = NetworkUtil.getLocalIpv4Address() ?: "0.0.0.0"
+    private fun ip(): String = NetworkUtil.getLocalIpv4Address(context) ?: "0.0.0.0"
     private fun httpBase(): String = "http://${ip()}:$port"
     private fun deviceUrl(): String = "${httpBase()}/onvif/device_service"
     private fun mediaUrl(): String = "${httpBase()}/onvif/media_service"
@@ -418,5 +487,8 @@ $bodyXml
 
     companion object {
         private const val TAG = "OnvifServer"
+        private const val MAX_HTTP_HEADER_BYTES = 64 * 1024
+        private const val MAX_HTTP_BODY_BYTES = 1024 * 1024
+        private const val CREATED_TOLERANCE_MS = 10 * 60 * 1000L
     }
 }
