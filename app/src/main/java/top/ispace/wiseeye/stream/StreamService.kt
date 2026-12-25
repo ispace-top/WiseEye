@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,6 +16,7 @@ import androidx.lifecycle.LifecycleService
 import top.ispace.wiseeye.MainActivity
 import top.ispace.wiseeye.R
 import top.ispace.wiseeye.keepalive.LockManager
+import top.ispace.wiseeye.keepalive.ResumeNotifier
 
 /**
  * 前台服务：承载推流全链路，屏幕关闭/应用退后台时持续运行。
@@ -26,20 +28,30 @@ class StreamService : LifecycleService() {
     private lateinit var lockManager: LockManager
     private val handler = Handler(Looper.getMainLooper())
 
+    private var shouldStream = false
+    private var inForeground = false
+    private var streamStartedAt = 0L
+    private var retryAttempt = 0
+
     override fun onCreate() {
         super.onCreate()
         controller = StreamingController(this)
-        controller.onError = { msg -> Log.e(TAG, "streaming error: $msg") }
+        controller.onError = { msg -> handler.post { onStreamError(msg) } }
         lockManager = LockManager(this)
         createChannel()
-        startForeground(NOTIFICATION_ID, buildNotification(0))
         isRunning = true
+        // 注意：不在这里 startForeground。Android 14+ 从后台（BOOT_COMPLETED / START_STICKY）
+        // 创建 camera|microphone 前台服务会抛 SecurityException；改在真正开始推流时尝试并捕获。
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_STOP -> stopSelf()
+            ACTION_STOP -> {
+                shouldStream = false
+                handler.removeCallbacks(retryRunnable)
+                stopSelf()
+            }
             ACTION_SWITCH_CAMERA -> controller.switchCamera()
             ACTION_REFRESH_PREVIEW -> controller.refreshCamera()
             ACTION_RESTART -> restartStreaming()
@@ -48,9 +60,52 @@ class StreamService : LifecycleService() {
         return START_STICKY
     }
 
+    /** 进入前台；Android 14+ 后台创建 camera/mic 前台服务会失败，此时通知用户点击恢复。 */
+    private fun promoteToForeground(): Boolean {
+        if (inForeground) return true
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(0),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification(0))
+            }
+            inForeground = true
+            true
+        } catch (e: SecurityException) {
+            Log.e(TAG, "cannot start camera/microphone foreground service from background", e)
+            inForeground = false
+            shouldStream = false
+            ResumeNotifier.notify(
+                this,
+                "WiseEye 推流已中断",
+                "系统限制了后台启动相机。点击此通知打开慧眼并恢复推流。"
+            )
+            stopSelf()
+            false
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground failed", e)
+            inForeground = false
+            shouldStream = false
+            ResumeNotifier.notify(
+                this,
+                "WiseEye 推流已中断",
+                "系统限制了后台启动相机。点击此通知打开慧眼并恢复推流。"
+            )
+            stopSelf()
+            false
+        }
+    }
+
     private fun startStreaming() {
+        shouldStream = true
         if (controller.isStreaming) return
+        if (!promoteToForeground()) return
         lockManager.acquire()
+        streamStartedAt = System.currentTimeMillis()
         controller.start(this)
         handler.removeCallbacks(watchdog)
         handler.postDelayed(watchdog, WATCHDOG_INTERVAL)
@@ -58,20 +113,62 @@ class StreamService : LifecycleService() {
     }
 
     private fun restartStreaming() {
+        shouldStream = true
+        handler.removeCallbacks(retryRunnable)
         controller.stop()
-        startStreaming()
+        streamStartedAt = System.currentTimeMillis()
+        controller.start(this)
         Log.i(TAG, "streaming restarted")
+    }
+
+    /** 处理 controller 上报的启动/编码/相机错误：重试（带退避），到上限后提示用户。 */
+    private fun onStreamError(msg: String) {
+        if (!shouldStream) return
+        Log.e(TAG, "streaming error: $msg")
+        retryAttempt++
+        if (retryAttempt > MAX_RETRY_ATTEMPTS) {
+            showResumeAfterFailure()
+            shouldStream = false
+            controller.stop()
+            stopSelf()
+            return
+        }
+        val delay = RETRY_BASE_MS shl (retryAttempt - 1).coerceAtMost(4)
+        handler.removeCallbacks(retryRunnable)
+        handler.postDelayed(retryRunnable, delay)
+        updateNotification()
+    }
+
+    private val retryRunnable = Runnable {
+        if (!shouldStream) return@Runnable
+        if (controller.isStreaming) controller.stop()
+        streamStartedAt = System.currentTimeMillis()
+        controller.start(this)
+        Log.i(TAG, "streaming retry #$retryAttempt")
+    }
+
+    private fun showResumeAfterFailure() {
+        inForeground = false
+        ResumeNotifier.notify(
+            this,
+            "WiseEye 推流失败",
+            "已重试多次仍未恢复。点击此通知打开慧眼后重试。"
+        )
     }
 
     private val watchdog = object : Runnable {
         override fun run() {
-            if (controller.isStreaming) {
+            if (shouldStream && controller.isStreaming) {
                 val last = controller.lastVideoFrameTime()
-                if (last > 0 && System.currentTimeMillis() - last > WATCHDOG_STALL_MS) {
+                val reference = if (last > 0) last else streamStartedAt
+                if (reference > 0 && System.currentTimeMillis() - reference > WATCHDOG_STALL_MS) {
                     Log.w(TAG, "看门狗：${WATCHDOG_STALL_MS / 1000}s 无视频帧，重启推流")
                     controller.stop()
                     lockManager.acquire()
+                    streamStartedAt = System.currentTimeMillis()
                     controller.start(this@StreamService)
+                } else if (last > 0) {
+                    retryAttempt = 0
                 }
                 updateNotification()
             }
@@ -80,14 +177,18 @@ class StreamService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(watchdog)
+        shouldStream = false
+        handler.removeCallbacksAndMessages(null)
         isRunning = false
         controller.stop()
         lockManager.release()
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent): IBinder? = null
+    override fun onBind(intent: Intent): IBinder? {
+        super.onBind(intent)
+        return null
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -97,6 +198,7 @@ class StreamService : LifecycleService() {
     }
 
     private fun updateNotification() {
+        if (!inForeground) return
         val notif = buildNotification(controller.clientCount())
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notif)
     }
@@ -112,7 +214,13 @@ class StreamService : LifecycleService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
-        val text = if (clientCount > 0) "RTSP 服务运行中 · $clientCount 路连接" else "RTSP 服务运行中"
+        val text = if (retryAttempt > 0) {
+            "推流异常，正在重试（第 $retryAttempt 次）"
+        } else if (clientCount > 0) {
+            "RTSP 服务运行中 · $clientCount 路连接"
+        } else {
+            "RTSP 服务运行中"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${getString(R.string.app_name)} 推流中")
             .setContentText(text)
@@ -129,6 +237,8 @@ class StreamService : LifecycleService() {
         private const val NOTIFICATION_ID = 1
         private const val WATCHDOG_INTERVAL = 10_000L
         private const val WATCHDOG_STALL_MS = 15_000L
+        private const val RETRY_BASE_MS = 3_000L
+        private const val MAX_RETRY_ATTEMPTS = 5
 
         const val ACTION_START = "top.ispace.wiseeye.action.START"
         const val ACTION_STOP = "top.ispace.wiseeye.action.STOP"

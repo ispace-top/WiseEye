@@ -9,9 +9,23 @@ import kotlin.random.Random
  */
 class RtpPacketizer {
 
-    private val ssrc: Int = Random.nextInt()
+    val ssrc: Int = Random.nextInt()
     private var seq = 0
     private val mtu = 1400
+
+    @Volatile
+    var packetCount: Long = 0L
+        private set
+
+    @Volatile
+    var octetCount: Long = 0L
+        private set
+
+    @Volatile
+    var lastRtpTimestamp: Int = 0
+        private set
+
+    fun nextSequence(): Int = seq and 0xFFFF
 
     /** 将一个 Annex-B 视频帧打包为多个完整 RTP 包（含 12 字节 RTP 头） */
     fun packetizeH264(frame: ByteArray, ptsUs: Long, payloadType: Int = 96): List<ByteArray> {
@@ -65,6 +79,8 @@ class RtpPacketizer {
     }
 
     private fun buildHeader(payloadType: Int, marker: Boolean, timestamp: Long): ByteArray {
+        lastRtpTimestamp = timestamp.toInt()
+        packetCount++
         val h = ByteArray(12)
         h[0] = 0x80.toByte() // V=2
         h[1] = ((payloadType and 0x7F) or (if (marker) 0x80 else 0)).toByte()
@@ -87,6 +103,7 @@ class RtpPacketizer {
         val r = ByteArray(a.size + b.size)
         System.arraycopy(a, 0, r, 0, a.size)
         System.arraycopy(b, 0, r, a.size, b.size)
+        octetCount += b.size.toLong()
         return r
     }
 }

@@ -20,6 +20,9 @@ class VideoEncoder {
     private var sink: VideoFrameSink? = null
     private var handlerThread: HandlerThread? = null
 
+    /** 编码器内部错误回调（在 codec 回调线程触发，调用方需自行切换线程）。 */
+    var onError: ((String) -> Unit)? = null
+
     @Volatile
     var lastFrameTime = 0L
         private set
@@ -74,10 +77,27 @@ class VideoEncoder {
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
                 Log.e(TAG, "encoder error", e)
+                onError?.invoke(e.message ?: "MediaCodec error")
             }
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-                // ignore
+                // 部分机型的 SPS/PPS 只出现在输出 format 的 csd-0 / csd-1 中，
+                // 不一定会有 BUFFER_FLAG_CODEC_CONFIG 的输出 buffer。两边都解析。
+                var sps: ByteArray? = null
+                var pps: ByteArray? = null
+                for (key in listOf("csd-0", "csd-1")) {
+                    val buffer = format.getByteBuffer(key) ?: continue
+                    val dup = buffer.duplicate()
+                    val bytes = ByteArray(dup.remaining())
+                    dup.get(bytes)
+                    for (nal in H264Utils.splitAnnexB(bytes)) {
+                        when (nalType(nal)) {
+                            7 -> sps = nal
+                            8 -> pps = nal
+                        }
+                    }
+                }
+                if (sps != null && pps != null) sink?.onSpsPps(sps.copyOf(), pps.copyOf())
             }
         }, Handler(ht.looper))
         c.start()

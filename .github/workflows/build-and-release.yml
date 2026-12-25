@@ -53,11 +53,37 @@ jobs:
               "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
           fi
 
+      - name: Prepare dev signing keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 KEYSTORE_BASE64，dev APK 将回退 debug 签名。"
+          else
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve base version for dev build
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(gh release view --json tagName -q .tagName 2>/dev/null | sed 's/^v//')
+          echo "base=${BASE:-1.0.0}" >> "$GITHUB_OUTPUT"
+
       - name: Build dev APK
+        env:
+          WISEEYE_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
+          WISEEYE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          WISEEYE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          WISEEYE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew :app:assembleDebug \
             -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
-            -PversionNameSuffix="-dev.${GITHUB_RUN_NUMBER}"
+            -PversionNameOverride="${{ steps.version.outputs.base }}-dev.${GITHUB_RUN_NUMBER}"
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/WiseEye-dev.apk
 
@@ -72,13 +98,14 @@ jobs:
       - name: Publish rolling dev pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_BASE: ${{ steps.version.outputs.base }}
         run: |
           NOTES=$(cat <<EOF
           ### 开发版 Dev Build
 
           随 \`main\` 分支每次更新自动构建，下载地址固定为下面的 **WiseEye-dev.apk**。
 
-          - **版本**：\`0.1.0-dev.${GITHUB_RUN_NUMBER}\`
+          - **版本**：\`${VERSION_BASE}-dev.${GITHUB_RUN_NUMBER}\`
           - **提交**：[\`${GITHUB_SHA:0:7}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})
           - **构建时间**：$(date -u '+%Y-%m-%d %H:%M UTC')
           - **构建日志**：[GitHub Actions](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
@@ -90,7 +117,7 @@ jobs:
           if gh release view dev >/dev/null 2>&1; then
             echo "Updating existing dev pre-release..."
             gh release upload dev dist/WiseEye-dev.apk --clobber
-            gh release edit dev --title "开发版 Dev Build" --notes "$NOTES" --prerelease
+            gh release edit dev --title "开发版 Dev Build" --notes "$NOTES" --prerelease --target "${GITHUB_SHA}"
           else
             echo "Creating dev pre-release..."
             gh release create dev dist/WiseEye-dev.apk \
@@ -149,6 +176,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           ./gradlew :app:assembleRelease \
+            -PrequireReleaseSigning=true \
             -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
             -PversionNameOverride="${VERSION}"
           mkdir -p dist

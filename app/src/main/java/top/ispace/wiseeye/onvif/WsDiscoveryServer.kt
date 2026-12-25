@@ -4,21 +4,24 @@ import android.util.Log
 import java.net.DatagramPacket
 import java.net.InetAddress
 import java.net.MulticastSocket
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * WS-Discovery 设备发现（SOAP over UDP 多播 3702）。
  * 响应 Probe（ProbeMatch），并周期发送 Hello 通告设备上线。
  */
-class WsDiscoveryServer(private val xAddrsProvider: () -> String) {
+class WsDiscoveryServer(
+    private val xAddrsProvider: () -> String,
+    private val uuid: String
+) {
 
     private val multicastAddress = "239.255.255.250"
     private val port = 3702
-    private val uuid = "urn:uuid:2419d68a-2dd2-21b2-a205-4A6968FF746b"
 
     private var socket: MulticastSocket? = null
     private var listenThread: Thread? = null
     private var helloThread: Thread? = null
-    private var messageNumber = 1
+    private val messageNumber = AtomicInteger(1)
 
     @Volatile
     private var running = false
@@ -45,7 +48,8 @@ class WsDiscoveryServer(private val xAddrsProvider: () -> String) {
                 val packet = DatagramPacket(buf, buf.size)
                 socket?.receive(packet)
                 val msg = String(packet.data, 0, packet.length)
-                if (msg.contains("Probe", ignoreCase = true)) {
+                // 只回应真正的 Probe Action，不能把其它设备的 ProbeMatch / Hello 也当 Probe。
+                if (isProbe(msg)) {
                     sendProbeMatch(packet.address, packet.port, extractMessageId(msg))
                 }
             } catch (e: Exception) {
@@ -54,16 +58,23 @@ class WsDiscoveryServer(private val xAddrsProvider: () -> String) {
         }
     }
 
+    private fun isProbe(msg: String): Boolean {
+        val probeTag = Regex("<(?:[A-Za-z0-9_]+:)?Probe(?:\\s[^>]*)?>")
+        if (probeTag.containsMatchIn(msg)) return true
+        return msg.contains("/discovery/Probe</", ignoreCase = true)
+    }
+
     private fun sendProbeMatch(addr: InetAddress, port: Int, messageId: String) {
         val xaddrs = xAddrsProvider()
         val relatesTo = if (messageId.isNotEmpty()) "<wsa:RelatesTo>$messageId</wsa:RelatesTo>" else ""
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
 <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
-<env:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</wsa:Action>$relatesTo<wsa:To>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:To><d:AppSequence InstanceId="1" MessageNumber="${messageNumber++}"/></env:Header>
+<env:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</wsa:Action>$relatesTo<wsa:To>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:To><d:AppSequence InstanceId="1" MessageNumber="${messageNumber.getAndIncrement()}"/></env:Header>
 <env:Body><d:ProbeMatches><d:ProbeMatch><wsa:EndpointReference><wsa:Address>$uuid</wsa:Address></wsa:EndpointReference><d:Types>dn:NetworkVideoTransmitter</d:Types><d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/Profile/Streaming onvif://www.onvif.org/name/WiseEye</d:Scopes><d:XAddrs>$xaddrs</d:XAddrs><d:MetadataVersion>1</d:MetadataVersion></d:ProbeMatch></d:ProbeMatches></env:Body>
 </env:Envelope>"""
         try {
-            socket?.send(DatagramPacket(xml.toByteArray(), xml.length, addr, port))
+            val bytes = xml.toByteArray(Charsets.UTF_8)
+            socket?.send(DatagramPacket(bytes, bytes.size, addr, port))
         } catch (e: Exception) {
             Log.e(TAG, "failed to send ProbeMatch", e)
         }
@@ -84,12 +95,13 @@ class WsDiscoveryServer(private val xAddrsProvider: () -> String) {
         val xaddrs = xAddrsProvider()
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
 <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
-<env:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Hello</wsa:Action><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><d:AppSequence InstanceId="1" MessageNumber="${messageNumber++}"/></env:Header>
+<env:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Hello</wsa:Action><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><d:AppSequence InstanceId="1" MessageNumber="${messageNumber.getAndIncrement()}"/></env:Header>
 <env:Body><d:Hello><wsa:EndpointReference><wsa:Address>$uuid</wsa:Address></wsa:EndpointReference><d:Types>dn:NetworkVideoTransmitter</d:Types><d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/Profile/Streaming</d:Scopes><d:XAddrs>$xaddrs</d:XAddrs><d:MetadataVersion>1</d:MetadataVersion></d:Hello></env:Body>
 </env:Envelope>"""
         try {
             val addr = InetAddress.getByName(multicastAddress)
-            socket?.send(DatagramPacket(xml.toByteArray(), xml.length, addr, port))
+            val bytes = xml.toByteArray(Charsets.UTF_8)
+            socket?.send(DatagramPacket(bytes, bytes.size, addr, port))
         } catch (e: Exception) {
             Log.e(TAG, "failed to send Hello", e)
         }

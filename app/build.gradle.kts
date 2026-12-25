@@ -27,7 +27,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
 
         // CI 通过 Gradle 参数覆盖版本号：
         //   -PversionCodeOverride=123 -PversionNameOverride=1.2.3 -PversionNameSuffix=-dev.123
@@ -53,8 +53,17 @@ android {
         }
     }
 
+    val requireReleaseSigning = (project.findProperty("requireReleaseSigning") as String?) == "true"
+
     buildTypes {
+        debug {
+            // CI 也使用固定的签名密钥构建 dev 包，避免每次 debug keystore 都是新的导致无法覆盖安装。
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
         release {
+            if (requireReleaseSigning && signingConfigs.findByName("release") == null) {
+                throw GradleException("release 构建必须提供 WISEEYE_KEYSTORE_FILE + WISEEYE_KEYSTORE_PASSWORD（或 -PwiseEyeKeystoreFile）")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

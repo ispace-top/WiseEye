@@ -3,6 +3,7 @@ package top.ispace.wiseeye.stream
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.util.Log
 
 /**
@@ -23,18 +24,29 @@ class AudioRecorder {
     fun start(encoder: AudioEncoder) {
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
         val bufSize = maxOf(minBuf * 2, 4096)
-        val rec = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channelConfig, audioFormat, bufSize)
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channelConfig, audioFormat, bufSize)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("RECORD_AUDIO permission is required", e)
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            throw IllegalStateException("AudioRecord init failed (state=${rec.state})")
+        }
         rec.startRecording()
         record = rec
         running = true
-        val startNanos = System.nanoTime()
         thread = Thread({
             val buffer = ByteArray(bufSize)
             while (running) {
                 val n = rec.read(buffer, 0, buffer.size)
                 if (n > 0) {
-                    val ptsUs = (System.nanoTime() - startNanos) / 1000
+                    // 用与视频 PTS 相同的开机单调时钟（elapsedRealtimeNanos），保证 A/V 同一时基。
+                    val ptsUs = SystemClock.elapsedRealtimeNanos() / 1000
                     encoder.encodePcm(buffer.copyOf(n), ptsUs)
+                } else if (n < 0) {
+                    Log.e(TAG, "AudioRecord.read error=$n, stop recording thread")
+                    break
                 }
             }
         }, "AudioRecordThread")

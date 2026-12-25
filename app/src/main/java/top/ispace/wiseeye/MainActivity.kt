@@ -5,7 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -32,6 +35,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnRotate: ImageButton
 
     private var streaming = false
+    private var pendingAutoStart = false
+    private val handler = Handler(Looper.getMainLooper())
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -42,6 +47,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingAutoStart = intent.getBooleanExtra(EXTRA_AUTO_START, false)
         UiUtil.enableImmersive(this)
         UiUtil.applyOrientation(this)
         setContentView(R.layout.activity_main)
@@ -86,6 +92,21 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+            pendingAutoStart = true
+            // 放回主线程队列，避免与即将发生的 onResume（会把 streaming 重新同步为 service 状态）抢时序。
+            handler.post {
+                if (pendingAutoStart) {
+                    pendingAutoStart = false
+                    if (!StreamService.isRunning) requestPermissionAndStart()
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         streaming = StreamService.isRunning
@@ -95,6 +116,10 @@ class MainActivity : AppCompatActivity() {
             startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_REFRESH_PREVIEW })
         }
         updateUi()
+        if (pendingAutoStart) {
+            pendingAutoStart = false
+            if (!streaming) requestPermissionAndStart()
+        }
     }
 
     override fun onPause() {
@@ -106,6 +131,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        PreviewViewProvider.surfaceProvider = null
+        super.onDestroy()
+    }
+
     private fun requestPermissionAndStart() {
         val need = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -113,6 +143,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             need.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (need.isEmpty()) startStreaming() else permissionLauncher.launch(need.toTypedArray())
     }
@@ -141,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateUi() {
         if (streaming) {
-            val ip = NetworkUtil.getLocalIpv4Address() ?: "0.0.0.0"
+            val ip = NetworkUtil.getLocalIpv4Address(this) ?: "0.0.0.0"
             val port = ConfigStore.rtspPort(this)
             val u = ConfigStore.username(this)
             val p = ConfigStore.password(this)
@@ -156,4 +190,9 @@ class MainActivity : AppCompatActivity() {
             btnToggle.text = "开始推流"
         }
     }
+
+    companion object {
+        const val EXTRA_AUTO_START = "top.ispace.wiseeye.extra.AUTO_START"
+    }
+
 }

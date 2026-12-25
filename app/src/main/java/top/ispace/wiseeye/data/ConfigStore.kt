@@ -1,6 +1,7 @@
 package top.ispace.wiseeye.data
 
 import android.content.Context
+import java.util.UUID
 
 /**
  * 轻量配置存储（SharedPreferences）。
@@ -19,6 +20,7 @@ object ConfigStore {
     private const val KEY_PASSWORD = "password"
     private const val KEY_RTMP_URL = "rtmp_url"
     private const val KEY_ROTATION = "rotation"
+    private const val KEY_DEVICE_UUID = "device_uuid"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -46,6 +48,15 @@ object ConfigStore {
 
     fun rtmpUrl(context: Context) = prefs(context).getString(KEY_RTMP_URL, "") ?: ""
     fun setRtmpUrl(context: Context, v: String) = prefs(context).edit().putString(KEY_RTMP_URL, v).apply()
+
+    /** 每个安装唯一的 UUID，用于 WS-Discovery 的 EndpointReference 与 ONVIF 序列号。 */
+    fun deviceUuid(context: Context): String {
+        val prefs = prefs(context)
+        prefs.getString(KEY_DEVICE_UUID, null)?.let { return it }
+        val uuid = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_DEVICE_UUID, uuid).apply()
+        return uuid
+    }
 
     /** 输出方向旋转角度：0=横屏，90=竖屏 */
     fun rotation(context: Context) = prefs(context).getInt(KEY_ROTATION, 0)

@@ -27,6 +27,7 @@ class ConfigActivity : AppCompatActivity() {
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
     private lateinit var etRtmp: EditText
+    private lateinit var etPort: EditText
     private lateinit var cbAutoStart: CheckBox
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +42,7 @@ class ConfigActivity : AppCompatActivity() {
         etUsername = findViewById(R.id.etUsername)
         etPassword = findViewById(R.id.etPassword)
         etRtmp = findViewById(R.id.etRtmp)
+        etPort = findViewById(R.id.etPort)
         cbAutoStart = findViewById(R.id.cbAutoStart)
         cbAutoStart.isChecked = ConfigStore.isAutoStart(this)
 
@@ -62,13 +64,30 @@ class ConfigActivity : AppCompatActivity() {
         etUsername.setText(ConfigStore.username(this))
         etPassword.setText(ConfigStore.password(this))
         etRtmp.setText(ConfigStore.rtmpUrl(this))
+        etPort.setText(ConfigStore.rtspPort(this).toString())
 
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
+            val bitrate = etBitrate.text.toString().trim().toIntOrNull()
+            if (bitrate == null || bitrate !in 200_000..10_000_000) {
+                Toast.makeText(this, "码率请输入 200000～10000000 之间的整数", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val port = etPort.text.toString().trim().toIntOrNull()
+            if (port == null || port !in 1024..65535) {
+                Toast.makeText(this, "RTSP 端口请输入 1024～65535 之间的整数", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val username = etUsername.text.toString().trim()
+            if (username.isEmpty()) {
+                Toast.makeText(this, "RTSP 用户名不能为空", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val (w, h) = resolutions[spResolution.selectedItemPosition].second
             ConfigStore.setResolution(this, w, h)
             ConfigStore.setFps(this, fpsList[spFps.selectedItemPosition])
-            ConfigStore.setBitrate(this, etBitrate.text.toString().toIntOrNull() ?: 2_000_000)
-            ConfigStore.setCredentials(this, etUsername.text.toString().trim(), etPassword.text.toString().trim())
+            ConfigStore.setBitrate(this, bitrate)
+            ConfigStore.setRtspPort(this, port)
+            ConfigStore.setCredentials(this, username, etPassword.text.toString())
             ConfigStore.setRtmpUrl(this, etRtmp.text.toString().trim())
             ConfigStore.setAutoStart(this, cbAutoStart.isChecked)
             Toast.makeText(this, "已保存，重新开播后生效", Toast.LENGTH_SHORT).show()

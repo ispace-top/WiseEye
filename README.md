@@ -91,7 +91,7 @@
 adb install -r WiseEye-v1.0.0.apk
 ```
 
-> 💡 稳定版与开发版的签名可能不同，切换渠道时建议先卸载旧版本；正式分发前请按[签名配置](#cicd-自动发布)设置自己的签名密钥。
+> 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
 
 ## 🚀 快速开始
 
@@ -119,8 +119,8 @@ adb install -r WiseEye-v1.0.0.apk
 | RTSP 端口 | 8554 | 修改后需重新开播 |
 | 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
 | RTMP 推流地址 | 空 | 可选，填写后同时向 RTMP 服务器推流 |
-| 开机自启 | 关闭 | 开机后自动开始推流 |
-| 输出方向 | 横屏 | 可切换竖屏（宽高自动交换，适合竖装） |
+| 开机自启 | 关闭 | 开机后自动开始推流（Android 14+ 改为发通知，点击后恢复推流） |
+| 输出方向 | 横屏 | 可切换竖屏（宽高自动交换，按 CameraX 的 rotationDegrees 真实旋转编码画面） |
 
 ## 🌐 端口与协议
 
@@ -227,6 +227,7 @@ WiseEye/
 - **固定 IP**：在路由器上为手机做 DHCP 静态绑定，避免 RTSP 地址变化；
 - **注意散热**：避免阳光直射与密闭空间，可适当降低分辨率 / 码率；
 - 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载。
+- **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 13 及以下仍会开机直接开始。
 
 ## 🛠️ 开发与构建
 
@@ -256,14 +257,14 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # Windows: sdk.dir
 | push 到 `main`（或手动触发） | Dev build | 更新预发布 [`dev`](https://github.com/ispace-top/WiseEye/releases/tag/dev) 的 `WiseEye-dev.apk`，并上传 Actions artifact |
 | 发布 Release（published） | Release build | 正式版 APK 作为附件上传到该 Release |
 
-**版本号规则**：开发版为 `0.1.0-dev.<run_number>`；正式版版本名取 tag（去掉 `v` 前缀），`versionCode` 取工作流运行序号，保证单调递增。
+**版本号规则**：开发版为 `<最新 Release 版本>-dev.<run_number>`；正式版版本名取 tag（去掉 `v` 前缀），`versionCode` 取工作流运行序号，保证单调递增。
 
-**签名配置（可选）**：在仓库 `Settings → Secrets and variables → Actions` 添加以下 Secrets，工作流会用你的密钥签名正式版 APK；未配置时会回退为 debug 签名（可安装，但不适合长期分发）。
+**签名配置（release 必须）**：在仓库 `Settings → Secrets and variables → Actions` 添加以下 Secrets。正式版 job 在缺少 `KEYSTORE_BASE64` 时会直接失败（不再回退 debug 签名）；dev job 也会用同一把钥匙签名，这样两个渠道以及连续构建之间都能覆盖升级。
 
 ```bash
 # 1. 生成签名密钥（妥善保管，丢失将无法覆盖升级）
 keytool -genkeypair -v -keystore wiseeye-release.jks -alias wiseeye \
-  -keyalg RSA -keysize 2048 -validity 36500
+  -keyalg RSA -keysize 4096 -validity 36500
 
 # 2. 导出 Base64（macOS）
 base64 -i wiseeye-release.jks | pbcopy
@@ -286,6 +287,8 @@ gh release create v0.2.0 --generate-notes
 ```
 
 也可以在 GitHub 网页端创建 Release 并点击 Publish，工作流会自动构建并上传 APK。
+
+> ⚠️ 签名密钥丢失后，已安装的用户无法再覆盖升级（只能卸载重装）。请同时备份 keystore 和密码。
 
 ## ❓ 常见问题
 
