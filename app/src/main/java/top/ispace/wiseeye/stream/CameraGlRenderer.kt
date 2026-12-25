@@ -48,6 +48,11 @@ class CameraGlRenderer(
     private var texMatrixLoc = -1
     private var rotationLoc = -1
     private var mirrorLoc = -1
+    private var sourceSizeLoc = -1
+    private var outSizeLoc = -1
+    private var coverLoc = -1
+    private var requestWidth = 0
+    private var requestHeight = 0
 
     private var surfaceTexture: SurfaceTexture? = null
     private var currentRequest: SurfaceRequest? = null
@@ -87,6 +92,8 @@ class CameraGlRenderer(
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
 
+            requestWidth = request.resolution.width
+            requestHeight = request.resolution.height
             val st = SurfaceTexture(textureId)
             st.setDefaultBufferSize(request.resolution.width, request.resolution.height)
             st.setOnFrameAvailableListener({ _ -> handler.post { onFrameAvailable() } }, handler)
@@ -143,6 +150,9 @@ class CameraGlRenderer(
             texMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
             rotationLoc = GLES20.glGetUniformLocation(program, "uRotation")
             mirrorLoc = GLES20.glGetUniformLocation(program, "uMirror")
+            sourceSizeLoc = GLES20.glGetUniformLocation(program, "uSourceSize")
+            outSizeLoc = GLES20.glGetUniformLocation(program, "uOutSize")
+            coverLoc = GLES20.glGetUniformLocation(program, "uCover")
             val fpp = 4 * 4
             positionBuffer = ByteBuffer.allocateDirect(4 * 2 * fpp).order(ByteOrder.nativeOrder()).asFloatBuffer()
                 .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { it.position(0) }
@@ -168,6 +178,18 @@ class CameraGlRenderer(
         }
     }
 
+    /**
+     * 旋转到自然方向后的画面尺寸与输出尺寸宽高比不同时，做「居中裁剪铺满」而不是拉伸。
+     * 这是像素坐标系中的统一缩放系数，必须在像素空间（而不是 NDC 空间）乘到顶点上。
+     */
+    private fun computeCoverScale(): Float {
+        if (requestWidth <= 0 || requestHeight <= 0) return 1f
+        val rot = ((rotationDegrees % 360) + 360) % 360
+        val uprightW = if (rot == 90 || rot == 270) requestHeight else requestWidth
+        val uprightH = if (rot == 90 || rot == 270) requestWidth else requestHeight
+        return maxOf(outWidth.toFloat() / uprightW, outHeight.toFloat() / uprightH)
+    }
+
     private fun drawFrame(timestampNanos: Long) {
         GLES20.glViewport(0, 0, outWidth, outHeight)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -176,9 +198,13 @@ class CameraGlRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
-        // rotationDegrees 是顺时针，GL 的 ys-up 坐标里用负角等价。
-        GLES20.glUniform1f(rotationLoc, -rotationDegrees.toFloat())
+        // rotationDegrees 是相机给出的需旋转角度；在 y-up 的像素坐标里按该角度旋转
+        // （原实现直接在 NDC 里旋转，在非方形 viewport 下会变成非均匀拉伸）。
+        GLES20.glUniform1f(rotationLoc, rotationDegrees.toFloat())
         GLES20.glUniform1f(mirrorLoc, if (mirror) -1f else 1f)
+        GLES20.glUniform2f(sourceSizeLoc, requestWidth.toFloat(), requestHeight.toFloat())
+        GLES20.glUniform2f(outSizeLoc, outWidth.toFloat(), outHeight.toFloat())
+        GLES20.glUniform1f(coverLoc, computeCoverScale())
         GLES20.glEnableVertexAttribArray(posLoc)
         GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
         GLES20.glEnableVertexAttribArray(texLoc)
@@ -200,15 +226,21 @@ class CameraGlRenderer(
             uniform mat4 uTexMatrix;
             uniform float uRotation;
             uniform float uMirror;
+            uniform vec2 uSourceSize;
+            uniform vec2 uOutSize;
+            uniform float uCover;
             varying vec2 vTexCoord;
             void main() {
+                // 在像素坐标（y-up）而不是 NDC 里旋转：NDC 是非等比的，直接转 NDC
+                // 在横竖 viewport 下会得到不同的视觉角度/拉伸。
+                vec2 q = aPosition.xy * 0.5 * uSourceSize;
                 float rad = radians(uRotation);
                 float c = cos(rad);
                 float s = sin(rad);
-                vec2 p = vec2(aPosition.x * c - aPosition.y * s,
-                              aPosition.x * s + aPosition.y * c);
+                vec2 rq = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+                vec2 p = rq * uCover;
                 p.x *= uMirror;
-                gl_Position = vec4(p, 0.0, 1.0);
+                gl_Position = vec4(p / (uOutSize * 0.5), 0.0, 1.0);
                 vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
             }
         """.trimIndent()
