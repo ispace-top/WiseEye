@@ -96,7 +96,6 @@ class CameraGlRenderer(
             mirror = mirrorFront
 
             request.setTransformationInfoListener(executor) { info ->
-                OrientationDebug.transform = "req=${request.resolution.width}x${request.resolution.height} rd=${info.rotationDegrees} target=${info.targetRotation}"
                 handler.post { rotationDegrees = info.rotationDegrees }
             }
 

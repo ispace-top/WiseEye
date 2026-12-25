@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import top.ispace.wiseeye.data.ConfigStore
-import top.ispace.wiseeye.stream.OrientationDebug
 import top.ispace.wiseeye.stream.ZoomController
 import top.ispace.wiseeye.util.NetworkUtil
 import java.io.BufferedInputStream
@@ -407,7 +406,7 @@ class OnvifServer(
 <tds:Model>$model</tds:Model>
 <tds:FirmwareVersion>$firmwareVersion</tds:FirmwareVersion>
 <tds:SerialNumber>$serialNumber</tds:SerialNumber>
-<tds:HardwareId>$serialNumber|${OrientationDebug.camera}|${OrientationDebug.transform}</tds:HardwareId>
+<tds:HardwareId>$serialNumber</tds:HardwareId>
 </tds:GetDeviceInformationResponse>"""
     )
 
