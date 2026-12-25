@@ -2,6 +2,7 @@ package top.ispace.wiseeye.util
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Build
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -15,13 +16,15 @@ object NetworkUtil {
     fun getLocalIpv4Address(context: Context? = null): String? {
         if (context != null) {
             try {
-                val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-                val props = cm?.getLinkProperties(cm.activeNetwork)
-                val address = props?.linkAddresses
-                    ?.map { it.address }
-                    ?.filterIsInstance<Inet4Address>()
-                    ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-                if (address != null) return address.hostAddress
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    val props = cm?.getLinkProperties(cm.activeNetwork)
+                    val address = props?.linkAddresses
+                        ?.map { it.address }
+                        ?.filterIsInstance<Inet4Address>()
+                        ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                    if (address != null) return address.hostAddress
+                }
             } catch (_: Exception) {
                 // fall through to interface enumeration
             }

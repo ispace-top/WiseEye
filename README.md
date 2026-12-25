@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+">
+    <img src="https://img.shields.io/badge/Android-5.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 5.0+">
     <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.0">
     <img src="https://img.shields.io/badge/H.264%20%2B%20AAC-hardware-4C8DFF?style=flat-square" alt="Hardware codec">
     <img src="https://img.shields.io/badge/ONVIF-Profile%20S-9CC4FF?style=flat-square" alt="ONVIF Profile S">
@@ -42,7 +42,7 @@
 
 <p align="center">
   <img src="docs/screenshots/main.png" alt="WiseEye 推流主界面" width="820">
-  <br/><sub>横屏输出主界面：紧凑悬浮控制条，推流时 4.5 秒无操作自动隐藏，轻点画面恢复</sub>
+  <br/><sub>横屏输出主界面：半透明白色悬浮控制条（始终显示，尽量少遮挡摄像头画面）</sub>
 </p>
 
 <table>
@@ -69,13 +69,14 @@
 | 能力 | 说明 |
 | :--- | :--- |
 | 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
-| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；推流中 4.5 秒无操作自动隐藏主界面控制层，轻点预览恢复，最大化画面可视面积 |
+| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；主界面控制条和输入框为半透明白色，不再自动隐藏 |
 | 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
 | 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
 | 🎮 云台变焦 | 支持前端/后端多摄切换，PTZ 连续/绝对/相对变焦（Strategy + Factory 设计模式） |
 | 📹 RTMP 推流 | 可选叠加推送：自研轻量 RTMP 客户端（握手 / AMF0 / FLV），适合跨网或直播平台 |
-| 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启 + 熄屏继续推流 |
+| 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启（更新后也自动恢复）+ 熄屏继续推流；支持 Android 5.0+ |
+| 🔌 USB 外置摄像头 | 摄像头切换轮询 后置 → 前置 → 系统 Camera2 暴露的 USB 外置摄像头（LENS_FACING_EXTERNAL）；只有 USB 摄像头的开发板会自动选中。需开发板固件通过 Camera2 HAL 暴露 UVC 摄像头 |
 | 📱 免 Root | 普通 App 即可运行，无需 Root、无需 Xposed |
 
 ## 📥 下载安装
@@ -89,7 +90,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.1.1.apk
+adb install -r WiseEye-v1.2.0.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
@@ -120,7 +121,7 @@ adb install -r WiseEye-v1.1.1.apk
 | RTSP 端口 | 8554 | 修改后需重新开播 |
 | 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
 | RTMP 推流地址 | 空 | 可选，填写后同时向 RTMP 服务器推流 |
-| 开机自启 | 关闭 | 开机后自动开始推流（Android 14+ 改为发通知，点击后恢复推流） |
+| 开机自启 | 关闭 | 开机后自动开始推流，应用更新后也会恢复（Android 14+ 改为发通知，点击后恢复推流） |
 | 输出方向 | 横屏 | 可切换竖屏；按提示把手机转成对应方向，横屏为双列设置、竖屏为单列布局，并自动适配安全区 |
 
 ## 🌐 端口与协议
@@ -228,11 +229,12 @@ WiseEye/
 - **固定 IP**：在路由器上为手机做 DHCP 静态绑定，避免 RTSP 地址变化；
 - **注意散热**：避免阳光直射与密闭空间，可适当降低分辨率 / 码率；
 - 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载。
-- **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 13 及以下仍会开机直接开始。
+- **Android 5.0+**：最低支持 API 21；Android 5.0/5.1 使用 MediaCodec 轮询模式（无异步回调 API）实现同一套编码链路。
+- **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 5.0–13 仍会开机直接开始。
 
 ## 🛠️ 开发与构建
 
-环境要求：**JDK 17** 与 **Android SDK 34**（compileSdk 34 / minSdk 24）。
+环境要求：**JDK 17** 与 **Android SDK 34**（compileSdk 34 / minSdk 21）。
 
 ```bash
 # 克隆仓库
