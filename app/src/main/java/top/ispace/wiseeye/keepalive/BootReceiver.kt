@@ -15,8 +15,11 @@ import top.ispace.wiseeye.stream.StreamService
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
         if (!ConfigStore.isAutoStart(context)) return
+        // 开机自启（以及应用覆盖安装后）恢复无人值守推流。
         if (Build.VERSION.SDK_INT >= 34) {
             // Android 14+ 禁止从后台（包括 BOOT_COMPLETED）创建 camera/microphone 前台服务。
             // 改为通知用户点击后，在可见的 Activity 中恢复推流。
@@ -28,7 +31,7 @@ class BootReceiver : BroadcastReceiver() {
             )
             return
         }
-        Log.i(TAG, "boot completed, auto-starting stream service")
+        Log.i(TAG, "boot/package-replaced: auto-starting stream service")
         val svc = Intent(context, StreamService::class.java).apply {
             action = StreamService.ACTION_START
         }

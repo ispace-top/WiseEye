@@ -439,6 +439,15 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="7dp"
+                android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。"
+                android:textColor="@color/ios_secondary_label"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
                 android:layout_marginTop="18dp"
                 android:text="慧眼 WiseEye · 将闲置 Android 手机变成 IP 摄像头"

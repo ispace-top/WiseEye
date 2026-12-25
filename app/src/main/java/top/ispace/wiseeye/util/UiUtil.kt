@@ -42,11 +42,21 @@ object UiUtil {
         allowCutoutContent(activity.window)
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         val window = activity.window
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
+        // API 21/22 不支持浅色状态栏图标，深色栏底 + 白色图标保证可读；
+        // API 23+ 使用浅色图标配 transparent + 页面底色；导航栏浅色图标从 API 26 起支持。
+        window.statusBarColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Color.TRANSPARENT
+        } else {
+            ContextCompat.getColor(activity, R.color.ios_label)
+        }
+        window.navigationBarColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Color.TRANSPARENT
+        } else {
+            ContextCompat.getColor(activity, R.color.ios_label)
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = true
-        controller.isAppearanceLightNavigationBars = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) controller.isAppearanceLightStatusBars = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) controller.isAppearanceLightNavigationBars = true
     }
 
     /**

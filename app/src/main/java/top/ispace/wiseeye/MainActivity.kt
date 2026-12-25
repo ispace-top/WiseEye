@@ -2,6 +2,7 @@ package top.ispace.wiseeye
 
 import android.Manifest
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -11,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.View
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -29,8 +29,6 @@ import top.ispace.wiseeye.util.UiUtil
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
-    private lateinit var topBar: View
-    private lateinit var bottomPanel: View
     private lateinit var tvStatus: TextView
     private lateinit var tvUrl: TextView
     private lateinit var tvCopy: TextView
@@ -42,11 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     private var streaming = false
     private var pendingAutoStart = false
-    private var controlsHidden = false
-    private var hideHintShown = false
     private val handler = Handler(Looper.getMainLooper())
-
-    private val hideControlsRunnable = Runnable { hideControlsNow() }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -64,8 +58,6 @@ class MainActivity : AppCompatActivity() {
         UiUtil.applyContentInsets(findViewById(R.id.root))
 
         previewView = findViewById(R.id.previewView)
-        topBar = findViewById(R.id.topBar)
-        bottomPanel = findViewById(R.id.bottomPanel)
         tvStatus = findViewById(R.id.tvStatus)
         tvUrl = findViewById(R.id.tvUrl)
         tvCopy = findViewById(R.id.tvCopy)
@@ -77,9 +69,6 @@ class MainActivity : AppCompatActivity() {
 
         // 将 PreviewView 的 SurfaceProvider 交给服务端 CameraManager，用于本地预览
         PreviewViewProvider.surfaceProvider = previewView.surfaceProvider
-
-        // 推流时 4.5 秒无操作自动隐藏控制层；轻点画面可显示/隐藏。
-        previewView.setOnClickListener { if (streaming) toggleControls() }
 
         btnToggle.setOnClickListener {
             if (streaming) stopStreaming() else requestPermissionAndStart()
@@ -93,7 +82,6 @@ class MainActivity : AppCompatActivity() {
             if (streaming) {
                 startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_SWITCH_CAMERA })
                 Toast.makeText(this, "已切换摄像头", Toast.LENGTH_SHORT).show()
-                showControls()
             }
         }
 
@@ -149,7 +137,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        handler.removeCallbacks(hideControlsRunnable)
         // 熄屏/后台时移除显示预览，仅保留编码器推流，避免相机帧率下降
         PreviewViewProvider.surfaceProvider = null
         if (streaming) {
@@ -158,7 +145,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(hideControlsRunnable)
         PreviewViewProvider.surfaceProvider = null
         super.onDestroy()
     }
@@ -195,10 +181,9 @@ class MainActivity : AppCompatActivity() {
     private fun copyUrl() {
         val text = tvUrl.text.toString()
         if (text.isEmpty() || text.contains("将显示")) return
-        val clipboard = getSystemService(ClipboardManager::class.java)
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("RTSP URL", text))
         Toast.makeText(this, "RTSP 地址已复制", Toast.LENGTH_SHORT).show()
-        showControls()
     }
 
     private fun updateUi() {
@@ -222,39 +207,6 @@ class MainActivity : AppCompatActivity() {
             btnToggle.text = "开始推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_blue))
             tvCopy.alpha = 0.35f
-        }
-        showControls()
-    }
-
-    private fun showControls() {
-        controlsHidden = false
-        handler.removeCallbacks(hideControlsRunnable)
-        topBar.animate().cancel()
-        bottomPanel.animate().cancel()
-        topBar.visibility = View.VISIBLE
-        bottomPanel.visibility = View.VISIBLE
-        topBar.alpha = 1f
-        bottomPanel.alpha = 1f
-        if (streaming) handler.postDelayed(hideControlsRunnable, 4500L)
-    }
-
-    private fun hideControlsNow() {
-        if (!streaming || controlsHidden) return
-        controlsHidden = true
-        topBar.animate().alpha(0f).setDuration(180L).withEndAction { topBar.visibility = View.INVISIBLE }.start()
-        bottomPanel.animate().alpha(0f).setDuration(180L).withEndAction { bottomPanel.visibility = View.INVISIBLE }.start()
-        if (!hideHintShown) {
-            hideHintShown = true
-            Toast.makeText(this, "轻点画面可显示控制", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun toggleControls() {
-        if (controlsHidden) {
-            showControls()
-        } else {
-            handler.removeCallbacks(hideControlsRunnable)
-            hideControlsNow()
         }
     }
 

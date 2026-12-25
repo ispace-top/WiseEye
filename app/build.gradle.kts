@@ -24,10 +24,10 @@ android {
 
     defaultConfig {
         applicationId = "top.ispace.wiseeye"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 34
         versionCode = 1
-        versionName = "1.1.1"
+        versionName = "1.2.0"
 
         // CI 通过 Gradle 参数覆盖版本号：
         //   -PversionCodeOverride=123 -PversionNameOverride=1.2.3 -PversionNameSuffix=-dev.123

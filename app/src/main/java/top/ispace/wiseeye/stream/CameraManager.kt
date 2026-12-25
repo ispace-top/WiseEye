@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import android.util.Size
 import android.view.Surface
+import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalLensFacing
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -17,6 +19,7 @@ import androidx.lifecycle.LifecycleOwner
  * 基于 CameraX 的相机采集，将 Preview 直接输出到编码器输入 Surface（零拷贝）。
  * 支持前/后摄切换与输出方向旋转，同时创建 [ZoomController]。
  */
+@OptIn(markerClass = [ExperimentalLensFacing::class])
 class CameraManager(private val context: Context) {
 
     private var provider: ProcessCameraProvider? = null
@@ -53,10 +56,37 @@ class CameraManager(private val context: Context) {
         doBind()
     }
 
-    /** 切换前/后摄像头 */
+    /**
+     * 按 后置 → 前置 → USB外置(由系统 Camera2 HAL 暴露的 LENS_FACING_EXTERNAL) 轮询摄像头。
+     * 无内置摄像头、只有 USB 摄像头的开发板也会自动选择可用摄像头。
+     */
     fun switchCamera() {
-        facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+        val p = provider
+        val available = if (p != null) availableFacings(p) else emptyList()
+        facing = nextFacing(available, facing)
         doBind()
+    }
+
+    private fun availableFacings(p: ProcessCameraProvider): List<Int> {
+        val result = mutableListOf<Int>()
+        for (info in p.availableCameraInfos) {
+            val facingValue = try {
+                info.lensFacing
+            } catch (_: Exception) {
+                CameraSelector.LENS_FACING_UNKNOWN
+            }
+            if (facingValue != CameraSelector.LENS_FACING_UNKNOWN && facingValue !in result) {
+                result.add(facingValue)
+            }
+        }
+        return result.sortedBy {
+            when (it) {
+                CameraSelector.LENS_FACING_BACK -> 0
+                CameraSelector.LENS_FACING_FRONT -> 1
+                CameraSelector.LENS_FACING_EXTERNAL -> 2
+                else -> 3
+            }
+        }
     }
 
     /** 设置输出方向（0=横屏，90=竖屏） */
@@ -81,6 +111,9 @@ class CameraManager(private val context: Context) {
             try {
                 val p = future.get()
                 provider = p
+                // 没有后置摄像头（例如只有 USB 外置摄像头的开发板）时，自动落到第一个可用摄像头。
+                val available = availableFacings(p)
+                if (available.isNotEmpty() && facing !in available) facing = available.first()
                 // 用户会按输出方向把手机转成横 / 竖使用（本 App 的 requestedOrientation 也同步切换）。
                 // 横屏(config=0，手机横放) → target 0，CameraX rotationDegrees=90；
                 // 竖屏(config=90，手机竖放) → target 90，rotationDegrees=0。
@@ -143,5 +176,23 @@ class CameraManager(private val context: Context) {
 
     companion object {
         private const val TAG = "CameraManager"
+
+        /**
+         * 后置 → 前置 → USB 外置 的循环；只有一种摄像头时保持该摄像头。
+         * 独立成纯函数便于单元测试。
+         */
+        internal fun nextFacing(available: List<Int>, current: Int): Int {
+            if (available.isEmpty()) {
+                return if (current == CameraSelector.LENS_FACING_BACK) {
+                    CameraSelector.LENS_FACING_FRONT
+                } else {
+                    CameraSelector.LENS_FACING_BACK
+                }
+            }
+            if (available.size == 1) return available[0]
+            val index = available.indexOf(current)
+            val next = if (index < 0) 0 else (index + 1) % available.size
+            return available[next]
+        }
     }
 }

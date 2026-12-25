@@ -6,6 +6,7 @@
     <color name="ios_tertiary_label">#A1A1A6</color>
     <color name="ios_separator">#D1D1D6</color>
     <color name="ios_fill">#E9E9ED</color>
+    <color name="ios_fill_glass">#B3E9E9ED</color>
     <color name="ios_blue">#007AFF</color>
     <color name="ios_green">#30D158</color>
     <color name="ios_red">#FF3B30</color>
