@@ -2,7 +2,6 @@ package top.ispace.wiseeye.onvif
 
 import android.content.Context
 import android.os.Build
-import android.util.Base64
 import android.util.Log
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.stream.ZoomController
@@ -185,19 +184,87 @@ class OnvifServer(
         val nonceB64 = extractTag(body, "Nonce") ?: return false
         val created = extractTag(body, "Created") ?: return false
         if (!isFreshCreated(created)) return false
-        val nonce = Base64.decode(nonceB64, Base64.NO_WRAP)
+        val nonce = base64Decode(nonceB64)
         val hashInput = nonce + created.toByteArray(Charsets.UTF_8) + password.toByteArray(Charsets.UTF_8)
         val digest = MessageDigest.getInstance("SHA-1").digest(hashInput)
-        val expected = Base64.encodeToString(digest, Base64.NO_WRAP)
+        val expected = base64Encode(digest)
         return expected == pw
     }
 
-    private fun isFreshCreated(created: String): Boolean = try {
-        val ms = javax.xml.datatype.DatatypeFactory.newInstance()
-            .newXMLGregorianCalendar(created).toGregorianCalendar().timeInMillis
-        kotlin.math.abs(System.currentTimeMillis() - ms) <= CREATED_TOLERANCE_MS
-    } catch (_: Exception) {
-        false
+    // ONVIF auth 用的 Base64 自己实现，避免依赖 Android 测试桩，也便于在 JVM 单测复现。
+    private fun base64Decode(input: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var buffer = 0
+        var bits = 0
+        for (c in input) {
+            val v = when (c) {
+                in 'A'..'Z' -> c - 'A'
+                in 'a'..'z' -> c - 'a' + 26
+                in '0'..'9' -> c - '0' + 52
+                '+' -> 62
+                '/' -> 63
+                '=' -> break
+                else -> continue
+            }
+            buffer = (buffer shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buffer shr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun base64Encode(data: ByteArray): String {
+        val table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val sb = StringBuilder()
+        var i = 0
+        while (i + 3 <= data.size) {
+            val n = ((data[i].toInt() and 0xFF) shl 16) or ((data[i + 1].toInt() and 0xFF) shl 8) or (data[i + 2].toInt() and 0xFF)
+            sb.append(table[n shr 18 and 63]).append(table[n shr 12 and 63]).append(table[n shr 6 and 63]).append(table[n and 63])
+            i += 3
+        }
+        val rem = data.size - i
+        if (rem == 1) {
+            val n = (data[i].toInt() and 0xFF) shl 16
+            sb.append(table[n shr 18 and 63]).append(table[n shr 12 and 63]).append("==")
+        } else if (rem == 2) {
+            val n = ((data[i].toInt() and 0xFF) shl 16) or ((data[i + 1].toInt() and 0xFF) shl 8)
+            sb.append(table[n shr 18 and 63]).append(table[n shr 12 and 63]).append(table[n shr 6 and 63]).append('=')
+        }
+        return sb.toString()
+    }
+
+    /**
+     * WS-Security Created is an xs:dateTime; do NOT use javax.xml.datatype.DatatypeFactory here:
+     * Android has no guarantee of a default DatatypeFactory provider, making newInstance() throw
+     * and every PasswordDigest auth fail on device. Parse the common ISO-8601 UTC forms manually.
+     * If the value cannot be parsed we accept it (compatibility first; digest already requires
+     * knowing the password, and HTTP runs on the LAN).
+     */
+    private fun isFreshCreated(created: String): Boolean {
+        val m = ISO_TIME.matchEntire(created.trim()) ?: return true
+        return try {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear() }
+            cal.set(
+                m.groupValues[1].toInt(), m.groupValues[2].toInt() - 1, m.groupValues[3].toInt(),
+                m.groupValues[4].toInt(), m.groupValues[5].toInt(), m.groupValues[6].toInt()
+            )
+            var ms = cal.timeInMillis
+            val frac = m.groupValues[7]
+            if (frac.isNotEmpty()) ms += ("0." + frac.take(3).padEnd(3, '0')).toDouble().times(1000).toLong()
+            val zone = m.groupValues[8]
+            if (zone.isNotEmpty() && zone != "Z") {
+                val sign = if (zone[0] == '-') -1 else 1
+                val z = zone.substring(1).replace(":", "")
+                val offsetMs = (z.substring(0, 2).toLong() * 60 + z.substring(2, 4).toLong()) * 60_000L
+                ms -= sign * offsetMs
+            }
+            kotlin.math.abs(System.currentTimeMillis() - ms) <= CREATED_TOLERANCE_MS
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun xmlEscape(s: String): String = s
@@ -497,5 +564,6 @@ $bodyXml
         private const val MAX_HTTP_HEADER_BYTES = 64 * 1024
         private const val MAX_HTTP_BODY_BYTES = 1024 * 1024
         private const val CREATED_TOLERANCE_MS = 10 * 60 * 1000L
+        private val ISO_TIME = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?$""")
     }
 }

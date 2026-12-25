@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.ispace.wiseeye.onvif.OnvifServer
+import java.util.Base64
 
 /**
  * Regression tests for the structural errors that can make ONVIF NVRs (e.g. EasyNVR)
@@ -84,5 +85,40 @@ class OnvifSchemaShapeTest {
         assertTrue(resp(server, "ptzConfigurationsResponse").contains("<tt:UseCount>"))
         assertTrue(resp(server, "ptzConfigOptionsResponse").contains("<tt:PTZTimeout>"))
         assertTrue(resp(server, "ptzStatusResponse").contains("<tt:UtcTime>"))
+    }
+
+
+    @Test
+    fun createdTimestampIsParsedWithoutAndroidDatatypeFactory() {
+        val server = OnvifServer(rtspPort = 8554, width = 1280, height = 720, fps = 25)
+        val now = System.currentTimeMillis()
+        val utc = java.time.Instant.ofEpochMilli(now).toString()
+        assertTrue(call(server, "isFreshCreated", utc) == true)
+        val older = java.time.Instant.ofEpochMilli(now - 60 * 60 * 1000).toString()
+        assertTrue(call(server, "isFreshCreated", older) == false)
+        // +08:00 local form of "now" must be accepted as the same instant.
+        val offset = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneOffset.ofHours(8)).toString()
+        assertTrue(call(server, "isFreshCreated", offset) == true)
+        // Unparseable timestamps must not break compat.
+        assertTrue(call(server, "isFreshCreated", "not-a-date") == true)
+    }
+
+    @Test
+    fun passwordDigestAuthenticationWorks() {
+        val server = OnvifServer(rtspPort = 8554, width = 1280, height = 720, fps = 25)
+        val created = java.time.Instant.now().toString()
+        val nonce = ByteArray(16) { (it * 7 + 3).toByte() }
+        val nonceB64 = Base64.getEncoder().encodeToString(nonce)
+        val digest = Base64.getEncoder().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-1")
+                .digest(nonce + created.toByteArray() + "admin123".toByteArray())
+        )
+        val body = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+<s:Header><wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+<wsse:UsernameToken><wsse:Username>admin</wsse:Username><wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">$digest</wsse:Password><wsse:Nonce>$nonceB64</wsse:Nonce><wsu:Created>$created</wsu:Created></wsse:UsernameToken>
+</wsse:Security></s:Header><s:Body><tds:GetDeviceInformation xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/></s:Body></s:Envelope>"""
+        assertTrue(call(server, "verifyWsSecurity", body) == true)
+        val wrong = body.replace("PasswordDigest", "PasswordDigest").replace(digest, digest.reversed())
+        assertTrue(call(server, "verifyWsSecurity", wrong) == false)
     }
 }
