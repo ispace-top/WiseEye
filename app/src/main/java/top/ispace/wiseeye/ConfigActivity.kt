@@ -98,7 +98,7 @@ class ConfigActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.btnAbout).setOnClickListener {
-            startActivity(Intent(this, AboutActivity::class.java))
+            UiUtil.openAbout(this)
         }
     }
 }

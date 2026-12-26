@@ -43,10 +43,34 @@
             android:exported="false"
             android:label="设置" />
 
+        <activity-alias
+            android:name=".ConfigActivityLandscape"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:targetActivity=".ConfigActivity" />
+
+        <activity-alias
+            android:name=".ConfigActivityPortrait"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:targetActivity=".ConfigActivity" />
+
         <activity
             android:name=".AboutActivity"
             android:exported="false"
             android:label="关于" />
+
+        <activity-alias
+            android:name=".AboutActivityLandscape"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:targetActivity=".AboutActivity" />
+
+        <activity-alias
+            android:name=".AboutActivityPortrait"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:targetActivity=".AboutActivity" />
 
         <service
             android:name=".stream.StreamService"

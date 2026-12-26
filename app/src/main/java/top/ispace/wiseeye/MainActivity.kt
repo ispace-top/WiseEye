@@ -73,8 +73,8 @@ class MainActivity : AppCompatActivity() {
         btnToggle.setOnClickListener {
             if (streaming) stopStreaming() else requestPermissionAndStart()
         }
-        btnSettings.setOnClickListener { startActivity(Intent(this, ConfigActivity::class.java)) }
-        btnAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
+        btnSettings.setOnClickListener { UiUtil.openSettings(this) }
+        btnAbout.setOnClickListener { UiUtil.openAbout(this) }
         tvUrl.setOnClickListener { copyUrl() }
         tvCopy.setOnClickListener { copyUrl() }
 
