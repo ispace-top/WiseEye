@@ -1,6 +1,7 @@
 package top.ispace.wiseeye.util
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -72,6 +73,20 @@ object UiUtil {
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    /**
+     * 设置 / 关于页面有横竖两套布局。启动时按当前输出方向直接落到对应
+     * screenOrientation 的 activity-alias 上，避免先以竖屏创建再闪切横屏。
+     */
+    fun openSettings(activity: Activity) = openOriented(activity, "ConfigActivity")
+
+    fun openAbout(activity: Activity) = openOriented(activity, "AboutActivity")
+
+    private fun openOriented(activity: Activity, base: String) {
+        val suffix = if (ConfigStore.rotation(activity) == 90) "Portrait" else "Landscape"
+        val intent = Intent().setClassName(activity.packageName, activity.packageName + "." + base + suffix)
+        activity.startActivity(intent)
     }
 
     /** 界面方向跟随旋转设置（横屏/竖屏） */
