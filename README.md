@@ -90,7 +90,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.2.0.apk
+adb install -r WiseEye-v1.2.1.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
