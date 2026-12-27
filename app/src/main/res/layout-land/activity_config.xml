@@ -80,6 +80,78 @@
                 android:textColor="@color/ios_secondary_label"
                 android:textSize="13sp" />
 
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="推流方式"
+                android:textColor="@color/ios_secondary_label"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical"
+                android:padding="6dp">
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/tgPushMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:singleSelection="true"
+                    app:selectionRequired="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeRtsp"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="2dp"
+                        android:paddingEnd="2dp"
+                        android:text="仅 RTSP"
+                        android:textAllCaps="false"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeRtmp"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="2dp"
+                        android:paddingEnd="2dp"
+                        android:text="仅 RTMP"
+                        android:textAllCaps="false"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeBoth"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="2dp"
+                        android:paddingEnd="2dp"
+                        android:text="RTSP + RTMP"
+                        android:textAllCaps="false"
+                        android:textSize="14sp" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -329,7 +401,7 @@
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="4dp"
                         android:layout_marginTop="7dp"
-                        android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。如部分机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
+                        android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。推流时点主页顶部电源按钮可一键熄屏（首次需授予设备管理权限，熄屏后前台服务继续推流）；若个别机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
                         android:textColor="@color/ios_secondary_label"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -476,7 +548,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="RTMP 推流地址（可选 · 随「开始推流」启动）"
+                            android:text="RTMP 推流地址（选 RTMP / 双路时填写）"
                             android:textColor="@color/ios_label"
                             android:textSize="15sp" />
 

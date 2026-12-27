@@ -12,6 +12,7 @@ import androidx.appcompat.widget.SwitchCompat
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.util.UiUtil
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 
 class ConfigActivity : AppCompatActivity() {
 
@@ -31,6 +32,7 @@ class ConfigActivity : AppCompatActivity() {
     private lateinit var etPort: EditText
     private lateinit var cbAutoStart: SwitchCompat
     private lateinit var cbKeepScreenOn: SwitchCompat
+    private lateinit var tgPushMode: MaterialButtonToggleGroup
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +53,14 @@ class ConfigActivity : AppCompatActivity() {
         cbAutoStart.isChecked = ConfigStore.isAutoStart(this)
         cbKeepScreenOn = findViewById(R.id.cbKeepScreenOn)
         cbKeepScreenOn.isChecked = ConfigStore.keepScreenOn(this)
+        tgPushMode = findViewById(R.id.tgPushMode)
+        tgPushMode.check(
+            when (ConfigStore.pushMode(this)) {
+                ConfigStore.MODE_RTMP -> R.id.btnModeRtmp
+                ConfigStore.MODE_BOTH -> R.id.btnModeBoth
+                else -> R.id.btnModeRtsp
+            }
+        )
 
         // 分辨率
         spResolution.adapter = ArrayAdapter(
@@ -88,7 +98,16 @@ class ConfigActivity : AppCompatActivity() {
                 Toast.makeText(this, "RTSP 用户名不能为空", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val mode = when (tgPushMode.checkedButtonId) {
+                R.id.btnModeRtmp -> ConfigStore.MODE_RTMP
+                R.id.btnModeBoth -> ConfigStore.MODE_BOTH
+                else -> ConfigStore.MODE_RTSP
+            }
             val rtmp = etRtmp.text.toString().trim()
+            if (ConfigStore.usesRtmp(mode) && rtmp.isEmpty()) {
+                Toast.makeText(this, "请先填写 RTMP 推流地址，或将推流方式改为仅 RTSP", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             if (rtmp.isNotEmpty() && top.ispace.wiseeye.rtmp.parseRtmpUrl(rtmp) == null) {
                 Toast.makeText(this, "RTMP 地址格式无效。示例：rtmp://192.168.1.10:1935/live/stream 或 rtmps://...", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
@@ -100,6 +119,7 @@ class ConfigActivity : AppCompatActivity() {
             ConfigStore.setRtspPort(this, port)
             ConfigStore.setCredentials(this, username, etPassword.text.toString())
             ConfigStore.setRtmpUrl(this, rtmp)
+            ConfigStore.setPushMode(this, mode)
             ConfigStore.setAutoStart(this, cbAutoStart.isChecked)
             ConfigStore.setKeepScreenOn(this, cbKeepScreenOn.isChecked)
             Toast.makeText(this, "已保存，重新开播后生效", Toast.LENGTH_SHORT).show()

@@ -41,26 +41,34 @@ class StreamingController(private val context: Context) {
         val username = ConfigStore.username(context)
         val password = ConfigStore.password(context)
         val rotation = ConfigStore.rotation(context)
+        val mode = ConfigStore.pushMode(context)
+        val useRtsp = ConfigStore.usesRtsp(mode)
+        val rtmpUrl = ConfigStore.rtmpUrl(context)
+        val useRtmp = ConfigStore.usesRtmp(mode) && rtmpUrl.isNotBlank()
+        if (!useRtsp && !useRtmp) {
+            onError?.invoke("未配置推流地址，请先在设置中选择推流方式")
+            return
+        }
         // 竖屏时交换宽高
         val encW = if (rotation == 90) height else width
         val encH = if (rotation == 90) width else height
         try {
-            val server = RtspServer(port, username, password)
-            server.start()
-            rtspServer = server // 立即赋值，异常时 stop() 能正确关闭
-
             val mux = StreamSinkMultiplexer()
-            mux.addVideo(server)
-            mux.addAudio(server)
+            if (useRtsp) {
+                val server = RtspServer(port, username, password)
+                server.start()
+                rtspServer = server // 立即赋值，异常时 stop() 能正确关闭
+                mux.addVideo(server)
+                mux.addAudio(server)
+            }
 
-            val rtmpUrl = ConfigStore.rtmpUrl(context)
-            if (rtmpUrl.isNotBlank()) {
+            if (useRtmp) {
                 val pusher = RtmpPusher()
+                pusher.onError = { msg -> Log.e(TAG, "RTMP: $msg") }
                 mux.addVideo(pusher)
                 mux.addAudio(pusher)
                 // start() 只解析 URL 并在独立线程连接，绝不在主线程做 Socket I/O。
                 if (pusher.start(rtmpUrl)) {
-                    pusher.onError = { msg -> Log.e(TAG, "RTMP: $msg") }
                     rtmpPusher = pusher
                 } else {
                     Log.e(TAG, "invalid RTMP URL (bad format)")
@@ -79,21 +87,26 @@ class StreamingController(private val context: Context) {
             recorder.start(audioEnc)
             audioRecorder = recorder
 
-            val onvif = OnvifServer(
-                rtspPort = port, width = encW, height = encH, fps = fps,
-                username = username, password = password, context = context
-            )
-            onvif.start()
-            onvifServer = onvif
-            val ws = WsDiscoveryServer(
-                xAddrsProvider = { "http://${NetworkUtil.getLocalIpv4Address(context) ?: "0.0.0.0"}:8000/onvif/device_service" },
-                uuid = "urn:uuid:" + ConfigStore.deviceUuid(context)
-            )
-            ws.start()
-            wsDiscovery = ws
+            var onvif: OnvifServer? = null
+            if (useRtsp) {
+                val server = OnvifServer(
+                    rtspPort = port, width = encW, height = encH, fps = fps,
+                    username = username, password = password, context = context
+                )
+                server.start()
+                onvifServer = server
+                onvif = server
+
+                val ws = WsDiscoveryServer(
+                    xAddrsProvider = { "http://${NetworkUtil.getLocalIpv4Address(context) ?: "0.0.0.0"}:8000/onvif/device_service" },
+                    uuid = "urn:uuid:" + ConfigStore.deviceUuid(context)
+                )
+                ws.start()
+                wsDiscovery = ws
+            }
 
             val cam = CameraManager(context)
-            cam.onZoomReady = { zc -> onvif.setZoomController(zc) }
+            onvif?.let { server -> cam.onZoomReady = { zc -> server.setZoomController(zc) } }
             cam.onError = { msg -> onError?.invoke(msg) }
             cam.bind(surface, lifecycleOwner, rotation = rotation, width = width, height = height)
             cameraManager = cam

@@ -74,8 +74,8 @@
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
 | 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
 | 🎮 云台变焦 | 支持前端/后端多摄切换，PTZ 连续/绝对/相对变焦（Strategy + Factory 设计模式） |
-| 📹 RTMP 推流 | 可选叠加推送：自研轻量 RTMP 客户端（握手 / AMF0 / FLV），支持 `rtmp://` 与 `rtmps://`（Telegram 直播）、带 query/token 的推流地址、MediaMTX 单段路径；在主页点「开始推流」时同步启动 |
-| 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启（更新后也自动恢复）+ 熄屏继续推流；支持 Android 5.0+ |
+| 📹 推流方式 | 可在设置中选择「仅 RTSP」「仅 RTMP」「RTSP + RTMP」；主页动态显示当前模式对应的地址，双路时两行同时显示。RTMP 为自研轻量客户端（握手 / AMF0 / FLV），支持 `rtmp://` 与 `rtmps://`（Telegram 直播）、带 query/token 的推流地址、MediaMTX 单段路径 |
+| 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启（更新后也自动恢复）+ 熄屏推流；支持 Android 5.0+ 一键熄屏（设备管理员授权） |
 | 🔌 USB 外置摄像头 | 摄像头切换轮询 后置 → 前置 → 系统 Camera2 暴露的 USB 外置摄像头（LENS_FACING_EXTERNAL）；只有 USB 摄像头的开发板会自动选中。需开发板固件通过 Camera2 HAL 暴露 UVC 摄像头 |
 | 📱 免 Root | 普通 App 即可运行，无需 Root、无需 Xposed |
 
@@ -90,7 +90,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.2.3.apk
+adb install -r WiseEye-v1.2.4.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
@@ -118,10 +118,11 @@ adb install -r WiseEye-v1.2.3.apk
 | 分辨率 | 1280×720 | 640×480 / 1280×720 / 1920×1080 |
 | 帧率 | 25 fps | 15 / 20 / 25 / 30 |
 | 视频码率 | 2 Mbps | H.264 硬编码码率，按网络状况调整 |
+| 推流方式 | 仅 RTSP | 仅 RTSP / 仅 RTMP / RTSP + RTMP；旧版已填 RTMP 地址的用户自动视为双路 |
 | RTSP 端口 | 8554 | 修改后需重新开播 |
 | 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
-| RTMP 推流地址 | 空 | 可选；填写并保存后，在主页点「开始推流」时同时推 RTMP。支持 rtmp://、rtmps://、带 query/token 的 URL 与 MediaMTX 单段路径 |
-| 推流时保持屏幕常亮 | 开启 | 推流期间保持屏幕不自动熄灭，避免部分机型锁屏后停流；手动按电源键熄屏仍由系统处理 |
+| RTMP 推流地址 | 空 | 选择 RTMP 或双路时必填；支持 rtmp://、rtmps://、带 query/token 的 URL 与 MediaMTX 单段路径 |
+| 推流时保持屏幕常亮 | 开启 | 推流期间保持屏幕不自动熄灭；也可在推流时点主页顶部电源按钮一键熄屏（首次需授予设备管理员权限），熄屏后前台服务继续推流 |
 | 开机自启 | 关闭 | 开机后自动开始推流，应用更新后也会恢复（Android 14+ 改为发通知，点击后恢复推流） |
 | 输出方向 | 横屏 | 可切换竖屏；按提示把手机转成对应方向，横屏为双列设置、竖屏为单列布局，并自动适配安全区 |
 
@@ -229,9 +230,9 @@ WiseEye/
 - **关闭电池优化**：设置 → 应用 → 慧眼 → 电池 → 「不受限制」（部分厂商 ROM 还需允许「自启动」「后台运行」）；
 - **固定 IP**：在路由器上为手机做 DHCP 静态绑定，避免 RTSP 地址变化；
 - **注意散热**：避免阳光直射与密闭空间，可适当降低分辨率 / 码率；
-- 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载；同时默认开启「推流时保持屏幕常亮」，避免自动锁屏。若个别 ROM 仍会在锁屏后停流，请保持该开关开启并将电池设为「不受限制」。
+- 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载；推流时点主页顶部电源按钮可一键熄屏（首次需授予设备管理员权限，仅用 `force-lock` 策略）。默认开启「推流时保持屏幕常亮」，若个别 ROM 仍会在锁屏后停流，请保持该开关开启并将电池设为「不受限制」。
 - **Android 5.0+**：最低支持 API 21；Android 5.0/5.1 使用 MediaCodec 轮询模式（无异步回调 API）实现同一套编码链路。
-- **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 5.0–13 仍会开机直接开始。
+- **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 5.0–13 仍会开机直接开始；另兼容部分厂商的 `QUICKBOOT_POWERON` 广播。
 
 ## 🛠️ 开发与构建
 

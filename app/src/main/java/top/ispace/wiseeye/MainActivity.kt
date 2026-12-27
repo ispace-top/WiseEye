@@ -1,7 +1,9 @@
 package top.ispace.wiseeye
 
 import android.Manifest
+import android.app.admin.DevicePolicyManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
@@ -12,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.TextView
@@ -22,6 +25,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import top.ispace.wiseeye.data.ConfigStore
+import top.ispace.wiseeye.keepalive.WiseEyeDeviceAdmin
 import top.ispace.wiseeye.stream.PreviewViewProvider
 import top.ispace.wiseeye.stream.StreamService
 import top.ispace.wiseeye.util.NetworkUtil
@@ -32,15 +36,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var tvStatus: TextView
     private lateinit var tvUrl: TextView
+    private lateinit var tvRtmpUrl: TextView
     private lateinit var tvCopy: TextView
     private lateinit var btnToggle: MaterialButton
     private lateinit var btnSettings: ImageButton
     private lateinit var btnAbout: ImageButton
     private lateinit var btnSwitchCamera: MaterialButton
     private lateinit var btnRotate: MaterialButton
+    private lateinit var btnScreenOff: ImageButton
 
     private var streaming = false
     private var pendingAutoStart = false
+    private var copyText = ""
     private val handler = Handler(Looper.getMainLooper())
 
     private val permissionLauncher =
@@ -65,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         btnToggle = findViewById(R.id.btnToggle)
         btnSettings = findViewById(R.id.btnSettings)
         btnAbout = findViewById(R.id.btnAbout)
+        btnScreenOff = findViewById(R.id.btnScreenOff)
         btnSwitchCamera = findViewById(R.id.btnSwitchCamera)
         btnRotate = findViewById(R.id.btnRotate)
 
@@ -76,7 +84,10 @@ class MainActivity : AppCompatActivity() {
         }
         btnSettings.setOnClickListener { UiUtil.openSettings(this) }
         btnAbout.setOnClickListener { UiUtil.openAbout(this) }
+        btnScreenOff.setOnClickListener { lockScreenForStreaming() }
+        tvRtmpUrl = findViewById(R.id.tvRtmpUrl)
         tvUrl.setOnClickListener { copyUrl() }
+        tvRtmpUrl.setOnClickListener { copyUrl() }
         tvCopy.setOnClickListener { copyUrl() }
 
         btnSwitchCamera.setOnClickListener {
@@ -179,36 +190,95 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    /** 推流时通过设备管理员权限一键熄屏；前台服务/三锁/看门狗不受影响。 */
+    private fun lockScreenForStreaming() {
+        if (!streaming) {
+            Toast.makeText(this, "请先开始推流，再使用熄屏推流", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val admin = ComponentName(this, WiseEyeDeviceAdmin::class.java)
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isAdminActive(admin)) {
+            Toast.makeText(this, "首次使用请在系统页面启用「设备管理员」权限（仅用于熄屏）", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                    putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "慧眼仅用此权限在推流时一键熄屏；熄屏后前台推流服务会继续运行。可随时在系统设置中撤销。"
+                    )
+                })
+            } catch (e: Exception) {
+                Toast.makeText(this, "无法打开设备管理员页面：${e.message}", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        try {
+            // FLAG_KEEP_SCREEN_ON 会让 lockNow() 之后屏幕立刻又亮回来，锁屏前必须先清掉。
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            dpm.lockNow()
+        } catch (e: Exception) {
+            updateUi()
+            Toast.makeText(this, "熄屏失败：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun copyUrl() {
-        val text = tvUrl.text.toString()
-        if (text.isEmpty() || text.contains("将显示")) return
+        if (copyText.isEmpty()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("RTSP URL", text))
-        Toast.makeText(this, "RTSP 地址已复制", Toast.LENGTH_SHORT).show()
+        clipboard.setPrimaryClip(ClipData.newPlainText("WiseEye 推流地址", copyText))
+        Toast.makeText(this, "推流地址已复制", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateUi() {
         val portrait = ConfigStore.rotation(this) == 90
         btnRotate.text = if (portrait) "转为横屏" else "转为竖屏"
+        val mode = ConfigStore.pushMode(this)
+        val showRtsp = ConfigStore.usesRtsp(mode)
+        val rtmpUrl = ConfigStore.rtmpUrl(this)
+        val showRtmp = ConfigStore.usesRtmp(mode) && rtmpUrl.isNotBlank()
         if (streaming) {
             val ip = NetworkUtil.getLocalIpv4Address(this) ?: "0.0.0.0"
             val port = ConfigStore.rtspPort(this)
             val u = ConfigStore.username(this)
             val p = ConfigStore.password(this)
+            val rtsp = "rtsp://$u:$p@$ip:$port/live"
+            val copies = mutableListOf<String>()
+            if (showRtsp) copies.add(rtsp)
+            if (showRtmp) copies.add(rtmpUrl)
             tvStatus.text = "● 推流中"
             tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_green))
-            tvUrl.text = "rtsp://$u:$p@$ip:$port/live"
+            tvUrl.text = when {
+                showRtsp -> "RTSP  $rtsp"
+                showRtmp -> "RTMP  $rtmpUrl"
+                else -> "推流地址配置不完整"
+            }
+            if (showRtsp && showRtmp) {
+                tvRtmpUrl.text = "RTMP  $rtmpUrl"
+                tvRtmpUrl.visibility = View.VISIBLE
+            } else {
+                tvRtmpUrl.visibility = View.GONE
+            }
+            copyText = copies.joinToString("\n")
             btnToggle.text = "停止推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
             tvCopy.alpha = 1f
         } else {
             tvStatus.text = "● 已停止"
             tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_white))
-            tvUrl.text = "RTSP 地址将显示在这里"
+            val what = when {
+                showRtsp && showRtmp -> "RTSP / RTMP"
+                showRtmp -> "RTMP"
+                else -> "RTSP"
+            }
+            tvUrl.text = "$what 地址将在开始推流后显示"
+            tvRtmpUrl.visibility = View.GONE
+            copyText = ""
             btnToggle.text = "开始推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_blue))
             tvCopy.alpha = 0.35f
         }
+        btnScreenOff.alpha = if (streaming) 1f else 0.4f
         if (streaming && ConfigStore.keepScreenOn(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
