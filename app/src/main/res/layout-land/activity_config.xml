@@ -265,6 +265,37 @@
                             android:background="@color/ios_separator" />
 
                         <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="52dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="推流时保持屏幕常亮"
+                                android:textColor="@color/ios_label"
+                                android:textSize="17sp" />
+
+                            <androidx.appcompat.widget.SwitchCompat
+                                android:id="@+id/cbKeepScreenOn"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                app:thumbTint="@color/ios_switch_thumb"
+                                app:trackTint="@color/ios_switch_track" />
+                        </LinearLayout>
+
+<View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:layout_marginStart="16dp"
+                            android:background="@color/ios_separator" />
+
+                        <LinearLayout
                             android:id="@+id/btnAbout"
                             android:layout_width="match_parent"
                             android:layout_height="50dp"
@@ -298,7 +329,7 @@
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="4dp"
                         android:layout_marginTop="7dp"
-                        android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。"
+                        android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。如部分机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
                         android:textColor="@color/ios_secondary_label"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -445,7 +476,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="RTMP 推流地址（可选）"
+                            android:text="RTMP 推流地址（可选 · 随「开始推流」启动）"
                             android:textColor="@color/ios_label"
                             android:textSize="15sp" />
 
