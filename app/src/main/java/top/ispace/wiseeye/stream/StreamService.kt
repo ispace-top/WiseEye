@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import top.ispace.wiseeye.MainActivity
 import top.ispace.wiseeye.R
+import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.keepalive.LockManager
 import top.ispace.wiseeye.keepalive.ResumeNotifier
 
@@ -215,12 +216,18 @@ class StreamService : LifecycleService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val mode = ConfigStore.pushMode(this)
+        val modeText = when (mode) {
+            ConfigStore.MODE_RTMP -> "RTMP 推流中"
+            ConfigStore.MODE_BOTH -> "RTSP + RTMP 推流中"
+            else -> "RTSP 服务运行中"
+        }
         val text = if (retryAttempt > 0) {
             "推流异常，正在重试（第 $retryAttempt 次）"
         } else if (clientCount > 0) {
-            "RTSP 服务运行中 · $clientCount 路连接"
+            "$modeText · $clientCount 路连接"
         } else {
-            "RTSP 服务运行中"
+            modeText
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${getString(R.string.app_name)} 推流中")

@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.rtmp.Amf0
 import top.ispace.wiseeye.rtmp.RtmpUrl
 import top.ispace.wiseeye.rtmp.parseRtmpUrl
@@ -90,6 +91,16 @@ class ProtocolUtilsTest {
         assertEquals(RtmpUrl("dc4-1.rtmp.t.me", 443, "s", "key:secret", true), parseRtmpUrl("rtmps://dc4-1.rtmp.t.me/s/key:secret"))
         assertEquals(RtmpUrl("example.com", 443, "live", "cam", true), parseRtmpUrl("rtmps://example.com:443/live/cam"))
         assertNull(parseRtmpUrl("rtmp://example.com:bad/live/cam"))
+    }
+
+    @Test
+    fun pushModeGatesRtspAndRtmp() {
+        assertTrue(ConfigStore.usesRtsp(ConfigStore.MODE_RTSP))
+        assertTrue(!ConfigStore.usesRtmp(ConfigStore.MODE_RTSP))
+        assertTrue(!ConfigStore.usesRtsp(ConfigStore.MODE_RTMP))
+        assertTrue(ConfigStore.usesRtmp(ConfigStore.MODE_RTMP))
+        assertTrue(ConfigStore.usesRtsp(ConfigStore.MODE_BOTH))
+        assertTrue(ConfigStore.usesRtmp(ConfigStore.MODE_BOTH))
     }
 
     @Test

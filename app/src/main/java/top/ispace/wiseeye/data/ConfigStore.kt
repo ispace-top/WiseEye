@@ -21,6 +21,7 @@ object ConfigStore {
     private const val KEY_RTMP_URL = "rtmp_url"
     private const val KEY_ROTATION = "rotation"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+    private const val KEY_PUSH_MODE = "push_mode"
     private const val KEY_DEVICE_UUID = "device_uuid"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -58,6 +59,25 @@ object ConfigStore {
         prefs.edit().putString(KEY_DEVICE_UUID, uuid).apply()
         return uuid
     }
+
+    /** 推流方式：仅 RTSP / 仅 RTMP / RTSP + RTMP。 */
+    const val MODE_RTSP = 0
+    const val MODE_RTMP = 1
+    const val MODE_BOTH = 2
+
+    /**
+     * 未显式保存过时：原来只有填了 RTMP 地址才会推 RTMP，所以有 RTMP URL 就推导为双路，
+     * 否则为仅 RTSP，保持旧版行为。
+     */
+    fun pushMode(context: Context): Int {
+        val p = prefs(context)
+        if (p.contains(KEY_PUSH_MODE)) return p.getInt(KEY_PUSH_MODE, MODE_RTSP)
+        return if (rtmpUrl(context).isNotBlank()) MODE_BOTH else MODE_RTSP
+    }
+    fun setPushMode(context: Context, mode: Int) = prefs(context).edit().putInt(KEY_PUSH_MODE, mode).apply()
+
+    fun usesRtsp(mode: Int) = mode != MODE_RTMP
+    fun usesRtmp(mode: Int) = mode != MODE_RTSP
 
     /** 推流时保持屏幕常亮（默认开），避免自动锁屏后部分机型停流；按电源键手动锁屏不受影响。 */
     fun keepScreenOn(context: Context) = prefs(context).getBoolean(KEY_KEEP_SCREEN_ON, true)

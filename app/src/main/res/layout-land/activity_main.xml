@@ -48,9 +48,20 @@
             android:layout_weight="1" />
 
         <ImageButton
+            android:id="@+id/btnScreenOff"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_ios_icon_circle"
+            android:contentDescription="熄屏推流"
+            android:foreground="?attr/selectableItemBackgroundBorderless"
+            android:padding="13dp"
+            android:src="@drawable/ic_screen_off"
+            app:tint="@color/ios_white" />
+        <ImageButton
             android:id="@+id/btnAbout"
             android:layout_width="44dp"
             android:layout_height="44dp"
+            android:layout_marginStart="8dp"
             android:background="@drawable/bg_ios_icon_circle"
             android:contentDescription="关于"
             android:foreground="?attr/selectableItemBackgroundBorderless"
@@ -88,21 +99,46 @@
         android:paddingEnd="10dp"
         android:paddingBottom="8dp">
 
-        <TextView
-            android:id="@+id/tvUrl"
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/bg_ios_glass_field"
-            android:ellipsize="middle"
-            android:fontFamily="monospace"
-            android:gravity="center_vertical"
-            android:singleLine="true"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="RTSP 地址将显示在这里"
-            android:textColor="@color/ios_label"
-            android:textSize="13sp" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:background="@drawable/bg_ios_glass_field"
+                android:ellipsize="middle"
+                android:fontFamily="monospace"
+                android:gravity="center_vertical"
+                android:singleLine="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="RTSP 地址将显示在这里"
+                android:textColor="@color/ios_label"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvRtmpUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="44dp"
+                android:background="@drawable/bg_ios_glass_field"
+                android:ellipsize="middle"
+                android:fontFamily="monospace"
+                android:gravity="center_vertical"
+                android:singleLine="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="RTMP 地址"
+                android:textColor="@color/ios_label"
+                android:textSize="13sp"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvCopy"
