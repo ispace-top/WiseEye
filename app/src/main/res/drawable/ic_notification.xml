@@ -1,0 +1,13 @@
+<!-- 通知栏单色状态图标：G1 眼睛 + 监控支架的白色轮廓版 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:scaleX="0.2222222" android:scaleY="0.2222222">
+        <path android:fillColor="#FFFFFF" android:pathData="M53.9,70 h0.2 a2.4,2.4 0 0 1 2.4,2.4 v9.2 a2.4,2.4 0 0 1 -2.4,2.4 h-0.2 a2.4,2.4 0 0 1 -2.4,-2.4 v-9.2 a2.4,2.4 0 0 1 2.4,-2.4 z M42.6,82 h22.8 a2.6,2.6 0 0 1 2.6,2.6 v0 a2.6,2.6 0 0 1 -2.6,2.6 h-22.8 a2.6,2.6 0 0 1 -2.6,-2.6 v0 a2.6,2.6 0 0 1 2.6,-2.6 z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineJoin="round" android:pathData="M23,51 C40.36,29 67.64,29 85,51 C67.64,73 40.36,73 23,51 Z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M62,55 m-15,0 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0 M62,55 m-8.5,0 a8.5,8.5 0 1,0 17,0 a8.5,8.5 0 1,0 -17,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M62,55 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    </group>
+</vector>

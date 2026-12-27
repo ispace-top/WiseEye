@@ -31,6 +31,9 @@ class StreamingController(private val context: Context) {
 
     var onError: ((String) -> Unit)? = null
 
+    /** 摄像头朝向列表或当前朝向变化（用于主页判断直接切换/弹列表）。 */
+    var onCameraState: ((List<Int>, Int) -> Unit)? = null
+
     fun start(lifecycleOwner: LifecycleOwner) {
         if (isStreaming) return
         val port = ConfigStore.rtspPort(context)
@@ -108,6 +111,7 @@ class StreamingController(private val context: Context) {
             val cam = CameraManager(context)
             onvif?.let { server -> cam.onZoomReady = { zc -> server.setZoomController(zc) } }
             cam.onError = { msg -> onError?.invoke(msg) }
+            cam.onCameraState = { facings, facing -> onCameraState?.invoke(facings, facing) }
             cam.bind(surface, lifecycleOwner, rotation = rotation, width = width, height = height)
             cameraManager = cam
 
@@ -151,6 +155,10 @@ class StreamingController(private val context: Context) {
 
     fun switchCamera() {
         cameraManager?.switchCamera()
+    }
+
+    fun switchCameraTo(facing: Int) {
+        cameraManager?.switchToFacing(facing)
     }
 
     fun refreshCamera() {

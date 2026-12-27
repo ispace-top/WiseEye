@@ -1,9 +1,19 @@
 package top.ispace.wiseeye.stream
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraCycleTest {
+
+    @Test
+    fun pickerOnlyWithMoreThanTwoFacings() {
+        assertFalse(CameraManager.shouldShowCameraPicker(emptyList()))
+        assertFalse(CameraManager.shouldShowCameraPicker(listOf(0, 1)))
+        assertFalse(CameraManager.shouldShowCameraPicker(listOf(2)))
+        assertTrue(CameraManager.shouldShowCameraPicker(listOf(0, 1, 2)))
+    }
 
     @Test
     fun cyclesBackFrontExternalAndWraps() {

@@ -17,32 +17,41 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalLensFacing
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.keepalive.WiseEyeDeviceAdmin
+import top.ispace.wiseeye.stream.CameraManager
 import top.ispace.wiseeye.stream.PreviewViewProvider
 import top.ispace.wiseeye.stream.StreamService
 import top.ispace.wiseeye.util.NetworkUtil
 import top.ispace.wiseeye.util.UiUtil
 
+@OptIn(markerClass = [ExperimentalLensFacing::class])
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var tvStatus: TextView
+    private lateinit var tvPlaceholder: TextView
     private lateinit var tvUrl: TextView
     private lateinit var tvRtmpUrl: TextView
+    private lateinit var rowRtspUrl: LinearLayout
+    private lateinit var rowRtmpUrl: LinearLayout
     private lateinit var tvCopy: TextView
-    private lateinit var btnToggle: MaterialButton
+    private lateinit var btnToggle: ImageButton
     private lateinit var btnSettings: ImageButton
     private lateinit var btnAbout: ImageButton
-    private lateinit var btnSwitchCamera: MaterialButton
-    private lateinit var btnRotate: MaterialButton
+    private lateinit var btnSwitchCamera: ImageButton
+    private lateinit var btnRotate: ImageButton
     private lateinit var btnScreenOff: ImageButton
 
     private var streaming = false
@@ -67,7 +76,11 @@ class MainActivity : AppCompatActivity() {
 
         previewView = findViewById(R.id.previewView)
         tvStatus = findViewById(R.id.tvStatus)
+        tvPlaceholder = findViewById(R.id.tvPlaceholder)
         tvUrl = findViewById(R.id.tvUrl)
+        tvRtmpUrl = findViewById(R.id.tvRtmpUrl)
+        rowRtspUrl = findViewById(R.id.rowRtspUrl)
+        rowRtmpUrl = findViewById(R.id.rowRtmpUrl)
         tvCopy = findViewById(R.id.tvCopy)
         btnToggle = findViewById(R.id.btnToggle)
         btnSettings = findViewById(R.id.btnSettings)
@@ -85,17 +98,13 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { UiUtil.openSettings(this) }
         btnAbout.setOnClickListener { UiUtil.openAbout(this) }
         btnScreenOff.setOnClickListener { lockScreenForStreaming() }
-        tvRtmpUrl = findViewById(R.id.tvRtmpUrl)
+        rowRtspUrl.setOnClickListener { copyUrl() }
+        rowRtmpUrl.setOnClickListener { copyUrl() }
         tvUrl.setOnClickListener { copyUrl() }
         tvRtmpUrl.setOnClickListener { copyUrl() }
         tvCopy.setOnClickListener { copyUrl() }
 
-        btnSwitchCamera.setOnClickListener {
-            if (streaming) {
-                startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_SWITCH_CAMERA })
-                Toast.makeText(this, "已切换摄像头", Toast.LENGTH_SHORT).show()
-            }
-        }
+        btnSwitchCamera.setOnClickListener { pickOrSwitchCamera() }
 
         btnRotate.setOnClickListener {
             val cur = ConfigStore.rotation(this)
@@ -230,9 +239,46 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "推流地址已复制", Toast.LENGTH_SHORT).show()
     }
 
+    /** 只有两种摄像头时直接切换；超过两种（例如带 USB 外置）时弹出选择列表。 */
+    private fun pickOrSwitchCamera() {
+        if (!streaming) {
+            Toast.makeText(this, "请先开始推流", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val facings = StreamService.cameraFacings
+        if (CameraManager.shouldShowCameraPicker(facings)) {
+            val labels = facings.map { cameraLabel(it) }.toTypedArray()
+            val current = facings.indexOf(StreamService.currentCameraFacing)
+            AlertDialog.Builder(this)
+                .setTitle("选择摄像头")
+                .setSingleChoiceItems(labels, current) { dialog, which ->
+                    startService(Intent(this, StreamService::class.java).apply {
+                        action = StreamService.ACTION_SWITCH_CAMERA
+                        putExtra(StreamService.EXTRA_CAMERA_FACING, facings[which])
+                    })
+                    Toast.makeText(this, "已切换至${labels[which]}", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } else if (facings.size == 1) {
+            Toast.makeText(this, "只有一个摄像头", Toast.LENGTH_SHORT).show()
+        } else {
+            startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_SWITCH_CAMERA })
+            Toast.makeText(this, "已切换摄像头", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun cameraLabel(facing: Int): String = when (facing) {
+        CameraSelector.LENS_FACING_BACK -> "后置摄像头"
+        CameraSelector.LENS_FACING_FRONT -> "前置摄像头"
+        CameraSelector.LENS_FACING_EXTERNAL -> "USB 外置摄像头"
+        else -> "摄像头"
+    }
+
     private fun updateUi() {
         val portrait = ConfigStore.rotation(this) == 90
-        btnRotate.text = if (portrait) "转为横屏" else "转为竖屏"
+        btnRotate.contentDescription = if (portrait) "转为横屏" else "转为竖屏"
         val mode = ConfigStore.pushMode(this)
         val showRtsp = ConfigStore.usesRtsp(mode)
         val rtmpUrl = ConfigStore.rtmpUrl(this)
@@ -248,19 +294,19 @@ class MainActivity : AppCompatActivity() {
             if (showRtmp) copies.add(rtmpUrl)
             tvStatus.text = "● 推流中"
             tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_green))
-            tvUrl.text = when {
-                showRtsp -> "RTSP  $rtsp"
-                showRtmp -> "RTMP  $rtmpUrl"
-                else -> "推流地址配置不完整"
-            }
-            if (showRtsp && showRtmp) {
-                tvRtmpUrl.text = "RTMP  $rtmpUrl"
-                tvRtmpUrl.visibility = View.VISIBLE
+            if (showRtsp) tvUrl.text = rtsp
+            if (showRtmp) tvRtmpUrl.text = rtmpUrl
+            rowRtspUrl.visibility = if (showRtsp) View.VISIBLE else View.GONE
+            rowRtmpUrl.visibility = if (showRtmp) View.VISIBLE else View.GONE
+            if (!showRtsp && !showRtmp) {
+                tvPlaceholder.text = "推流地址配置不完整"
+                tvPlaceholder.visibility = View.VISIBLE
             } else {
-                tvRtmpUrl.visibility = View.GONE
+                tvPlaceholder.visibility = View.GONE
             }
             copyText = copies.joinToString("\n")
-            btnToggle.text = "停止推流"
+            btnToggle.setImageResource(R.drawable.ic_stop)
+            btnToggle.contentDescription = "停止推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
             tvCopy.alpha = 1f
         } else {
@@ -271,10 +317,13 @@ class MainActivity : AppCompatActivity() {
                 showRtmp -> "RTMP"
                 else -> "RTSP"
             }
-            tvUrl.text = "$what 地址将在开始推流后显示"
-            tvRtmpUrl.visibility = View.GONE
+            tvPlaceholder.text = "$what 地址将在开始推流后显示"
+            tvPlaceholder.visibility = View.VISIBLE
+            rowRtspUrl.visibility = View.GONE
+            rowRtmpUrl.visibility = View.GONE
             copyText = ""
-            btnToggle.text = "开始推流"
+            btnToggle.setImageResource(R.drawable.ic_play)
+            btnToggle.contentDescription = "开始推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_blue))
             tvCopy.alpha = 0.35f
         }

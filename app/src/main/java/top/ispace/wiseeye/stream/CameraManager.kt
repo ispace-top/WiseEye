@@ -35,6 +35,9 @@ class CameraManager(private val context: Context) {
     /** 相机/绑定失败回调（主线程触发）。 */
     var onError: ((String) -> Unit)? = null
 
+    /** 可用摄像头朝向与当前朝向变化回调（主线程触发）。 */
+    var onCameraState: ((List<Int>, Int) -> Unit)? = null
+
     private var glRenderer: CameraGlRenderer? = null
     private var width = 1280
     private var height = 720
@@ -65,6 +68,17 @@ class CameraManager(private val context: Context) {
         val available = if (p != null) availableFacings(p) else emptyList()
         facing = nextFacing(available, facing)
         doBind()
+    }
+
+    fun availableFacings(): List<Int> = provider?.let { availableFacings(it) } ?: emptyList()
+
+    /** 切换到指定可用朝向；USB 外置等超过两种摄像头时由设置 UI 选择。 */
+    fun switchToFacing(newFacing: Int) {
+        val p = provider ?: return
+        if (newFacing in availableFacings(p)) {
+            facing = newFacing
+            doBind()
+        }
     }
 
     private fun availableFacings(p: ProcessCameraProvider): List<Int> {
@@ -151,6 +165,8 @@ class CameraManager(private val context: Context) {
                 val camera = p.bindToLifecycle(lo, selector, *useCases.toTypedArray())
                 zoomController = ZoomControllerFactory.create(camera)
                 zoomController?.let { onZoomReady?.invoke(it) }
+                Log.i(TAG, "camera facing=$facing available=$available")
+                onCameraState?.invoke(available, facing)
             } catch (e: Exception) {
                 Log.e(TAG, "camera bind failed", e)
                 glRenderer?.release()
@@ -181,6 +197,9 @@ class CameraManager(private val context: Context) {
          * 后置 → 前置 → USB 外置 的循环；只有一种摄像头时保持该摄像头。
          * 独立成纯函数便于单元测试。
          */
+        /** 可选朝向超过两种（后置/前置/USB 外置）时用列表选择，而不是盲目循环。 */
+        internal fun shouldShowCameraPicker(available: List<Int>): Boolean = available.size > 2
+
         internal fun nextFacing(available: List<Int>, current: Int): Int {
             if (available.isEmpty()) {
                 return if (current == CameraSelector.LENS_FACING_BACK) {

@@ -39,6 +39,10 @@ class StreamService : LifecycleService() {
         super.onCreate()
         controller = StreamingController(this)
         controller.onError = { msg -> handler.post { onStreamError(msg) } }
+        controller.onCameraState = { facings, facing ->
+            cameraFacings = facings
+            currentCameraFacing = facing
+        }
         lockManager = LockManager(this)
         createChannel()
         isRunning = true
@@ -54,7 +58,10 @@ class StreamService : LifecycleService() {
                 handler.removeCallbacks(retryRunnable)
                 stopSelf()
             }
-            ACTION_SWITCH_CAMERA -> controller.switchCamera()
+            ACTION_SWITCH_CAMERA -> {
+                val chosen = intent.getIntExtra(EXTRA_CAMERA_FACING, Int.MIN_VALUE)
+                if (chosen == Int.MIN_VALUE) controller.switchCamera() else controller.switchCameraTo(chosen)
+            }
             ACTION_REFRESH_PREVIEW -> controller.refreshCamera()
             ACTION_RESTART -> restartStreaming()
             else -> startStreaming() // ACTION_START 或系统重启（intent == null）
@@ -183,6 +190,8 @@ class StreamService : LifecycleService() {
         handler.removeCallbacksAndMessages(null)
         isRunning = false
         controller.stop()
+        cameraFacings = emptyList()
+        currentCameraFacing = -1
         lockManager.release()
         super.onDestroy()
     }
@@ -232,7 +241,7 @@ class StreamService : LifecycleService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${getString(R.string.app_name)} 推流中")
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setContentIntent(contentPi)
             .addAction(0, "停止", stopPi)
@@ -244,6 +253,9 @@ class StreamService : LifecycleService() {
         private const val CHANNEL_ID = "ipcam_stream"
         private const val NOTIFICATION_ID = 1
         private const val WATCHDOG_INTERVAL = 10_000L
+        const val EXTRA_CAMERA_FACING = "top.ispace.wiseeye.extra.CAMERA_FACING"
+        @Volatile var cameraFacings: List<Int> = emptyList()
+        @Volatile var currentCameraFacing: Int = -1
         private const val WATCHDOG_STALL_MS = 15_000L
         private const val RETRY_BASE_MS = 3_000L
         private const val MAX_RETRY_ATTEMPTS = 5

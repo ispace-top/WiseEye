@@ -11,4 +11,6 @@
     <color name="ios_green">#30D158</color>
     <color name="ios_red">#FF3B30</color>
     <color name="ios_white">#FFFFFF</color>
+    <color name="badge_rtsp">#0066CC</color>
+    <color name="badge_rtmp">#7B4DFF</color>
 </resources>
