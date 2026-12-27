@@ -69,14 +69,14 @@
 | 能力 | 说明 |
 | :--- | :--- |
 | 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
-| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；主界面控制条和输入框为半透明白色，不再自动隐藏 |
+| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；地址用两行 4 字母的圆角方块徽标区分（蓝 RT/SP、紫 RT/MP）；切换摄像头、旋转屏幕、开始/停止均为图标圆形按钮；全新「眼睛 + 监控支架」App 图标（眼神望向由左上到右下） |
 | 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
 | 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
 | 🎮 云台变焦 | 支持前端/后端多摄切换，PTZ 连续/绝对/相对变焦（Strategy + Factory 设计模式） |
 | 📹 推流方式 | 可在设置中选择「仅 RTSP」「仅 RTMP」「RTSP + RTMP」；主页动态显示当前模式对应的地址，双路时两行同时显示。RTMP 为自研轻量客户端（握手 / AMF0 / FLV），支持 `rtmp://` 与 `rtmps://`（Telegram 直播）、带 query/token 的推流地址、MediaMTX 单段路径 |
 | 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启（更新后也自动恢复）+ 熄屏推流；支持 Android 5.0+ 一键熄屏（设备管理员授权） |
-| 🔌 USB 外置摄像头 | 摄像头切换轮询 后置 → 前置 → 系统 Camera2 暴露的 USB 外置摄像头（LENS_FACING_EXTERNAL）；只有 USB 摄像头的开发板会自动选中。需开发板固件通过 Camera2 HAL 暴露 UVC 摄像头 |
+| 🔌 USB 外置摄像头 | 摄像头切换轮询 后置 → 前置 → 系统 Camera2 暴露的 USB 外置摄像头（LENS_FACING_EXTERNAL）；只有 USB 摄像头的开发板会自动选中。存在超过 2 个朝向时点摄像头图标弹出「选择摄像头」列表，仅前后摄时直接切换。需开发板固件通过 Camera2 HAL 暴露 UVC 摄像头 |
 | 📱 免 Root | 普通 App 即可运行，无需 Root、无需 Xposed |
 
 ## 📥 下载安装
@@ -90,7 +90,7 @@
 - 或使用 ADB 安装：
 
 ```bash
-adb install -r WiseEye-v1.2.4.apk
+adb install -r WiseEye-v1.2.5.apk
 ```
 
 > 💡 当前 CI 用仓库 Secrets 中同一把固定的发布密钥给 dev 与 release 签名，可直接覆盖升级。旧的 v1.0.0 / dev APK 是临时 debug 证书签名的，从这个旧包升到新包需要**卸载一次**（会丢设置）。详见[签名配置](#cicd-自动发布)。
