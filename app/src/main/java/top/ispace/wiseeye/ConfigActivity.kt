@@ -30,6 +30,7 @@ class ConfigActivity : AppCompatActivity() {
     private lateinit var etRtmp: EditText
     private lateinit var etPort: EditText
     private lateinit var cbAutoStart: SwitchCompat
+    private lateinit var cbKeepScreenOn: SwitchCompat
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,8 @@ class ConfigActivity : AppCompatActivity() {
         etPort = findViewById(R.id.etPort)
         cbAutoStart = findViewById(R.id.cbAutoStart)
         cbAutoStart.isChecked = ConfigStore.isAutoStart(this)
+        cbKeepScreenOn = findViewById(R.id.cbKeepScreenOn)
+        cbKeepScreenOn.isChecked = ConfigStore.keepScreenOn(this)
 
         // 分辨率
         spResolution.adapter = ArrayAdapter(
@@ -85,14 +88,20 @@ class ConfigActivity : AppCompatActivity() {
                 Toast.makeText(this, "RTSP 用户名不能为空", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val rtmp = etRtmp.text.toString().trim()
+            if (rtmp.isNotEmpty() && top.ispace.wiseeye.rtmp.parseRtmpUrl(rtmp) == null) {
+                Toast.makeText(this, "RTMP 地址格式无效。示例：rtmp://192.168.1.10:1935/live/stream 或 rtmps://...", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val (w, h) = resolutions[spResolution.selectedItemPosition].second
             ConfigStore.setResolution(this, w, h)
             ConfigStore.setFps(this, fpsList[spFps.selectedItemPosition])
             ConfigStore.setBitrate(this, bitrate)
             ConfigStore.setRtspPort(this, port)
             ConfigStore.setCredentials(this, username, etPassword.text.toString())
-            ConfigStore.setRtmpUrl(this, etRtmp.text.toString().trim())
+            ConfigStore.setRtmpUrl(this, rtmp)
             ConfigStore.setAutoStart(this, cbAutoStart.isChecked)
+            ConfigStore.setKeepScreenOn(this, cbKeepScreenOn.isChecked)
             Toast.makeText(this, "已保存，重新开播后生效", Toast.LENGTH_SHORT).show()
             finish()
         }

@@ -11,6 +11,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
@@ -122,10 +124,22 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
     private fun run(parsed: RtmpUrl) {
         var failure: String? = null
         try {
-            val s = Socket()
-            s.tcpNoDelay = true
-            s.connect(InetSocketAddress(parsed.host, parsed.port), CONNECT_TIMEOUT_MS)
-            s.soTimeout = READ_TIMEOUT_MS
+            val raw = Socket()
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress(parsed.host, parsed.port), CONNECT_TIMEOUT_MS)
+            raw.soTimeout = READ_TIMEOUT_MS
+            socket = raw
+            val s: Socket = if (parsed.tls) {
+                // RTMPS（如 Telegram 直播）使用 TLS 隧道；创建 raw 的 TLS 包装后握手。
+                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(raw, parsed.host, parsed.port, true) as SSLSocket
+                ssl.useClientMode = true
+                val protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }
+                if (protocols.isNotEmpty()) ssl.enabledProtocols = protocols.toTypedArray()
+                ssl.soTimeout = READ_TIMEOUT_MS
+                ssl.startHandshake()
+                ssl
+            } else raw
             socket = s
             out = BufferedOutputStream(s.getOutputStream())
             input = BufferedInputStream(s.getInputStream())
@@ -287,7 +301,8 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
 
     private fun sendConnect(url: RtmpUrl) {
         val hostPart = if (url.host.contains(':') && !url.host.startsWith("[")) "[${url.host}]" else url.host
-        val tcUrl = "rtmp://$hostPart:${url.port}/${url.app}"
+        val scheme = if (url.tls) "rtmps" else "rtmp"
+        val tcUrl = "$scheme://$hostPart:${url.port}/${url.app}"
         sendCommand(
             3, 0, "connect", 1.0,
             Amf0.objectValue(
@@ -495,19 +510,24 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
     }
 }
 
-internal data class RtmpUrl(val host: String, val port: Int, val app: String, val stream: String)
+internal data class RtmpUrl(val host: String, val port: Int, val app: String, val stream: String, val tls: Boolean = false)
 
 internal class RtmpMessage(val type: Int, val streamId: Int, val timestamp: Int, val payload: ByteArray)
 
 internal fun parseRtmpUrl(url: String): RtmpUrl? {
-    if (!url.startsWith("rtmp://")) return null
-    val rest = url.removePrefix("rtmp://")
+    val schemeLen = when {
+        url.startsWith("rtmp://", ignoreCase = true) -> 7
+        url.startsWith("rtmps://", ignoreCase = true) -> 8
+        else -> return null
+    }
+    val tls = schemeLen == 8
+    val rest = url.substring(schemeLen)
     val slash = rest.indexOf('/')
     if (slash <= 0) return null
     val authority = rest.substring(0, slash)
     val pathWithQuery = rest.substring(slash + 1)
     var host: String
-    var port = 1935
+    var port = if (tls) 443 else 1935
     if (authority.startsWith("[")) {
         // IPv6 literal: [::1]:1935
         val end = authority.indexOf(']')
@@ -529,10 +549,12 @@ internal fun parseRtmpUrl(url: String): RtmpUrl? {
     val q = pathWithQuery.indexOf('?')
     val path = if (q >= 0) pathWithQuery.substring(0, q) else pathWithQuery
     val query = if (q >= 0) pathWithQuery.substring(q) else ""
-    val app = path.substringBefore('/', "")
-    val stream = path.substringAfter('/', "") + query
-    if (app.isEmpty() || stream.isEmpty()) return null
-    return RtmpUrl(host, port, app, stream)
+    // MediaMTX 等允许「单段路径」推流：rtmp://host:1935/mystream → app=mystream, stream 为空。
+    val pathSlash = path.indexOf('/')
+    val app = if (pathSlash < 0) path else path.substring(0, pathSlash)
+    val stream = (if (pathSlash < 0) "" else path.substring(pathSlash + 1)) + query
+    if (app.isEmpty()) return null
+    return RtmpUrl(host, port, app, stream, tls)
 }
 
 /** 只用于读服务器消息的最小 RTMP chunk reader（支持 fmt0-3、扩展时间戳和分块重组）。 */

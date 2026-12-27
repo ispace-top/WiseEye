@@ -20,6 +20,7 @@ object ConfigStore {
     private const val KEY_PASSWORD = "password"
     private const val KEY_RTMP_URL = "rtmp_url"
     private const val KEY_ROTATION = "rotation"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_DEVICE_UUID = "device_uuid"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -57,6 +58,10 @@ object ConfigStore {
         prefs.edit().putString(KEY_DEVICE_UUID, uuid).apply()
         return uuid
     }
+
+    /** 推流时保持屏幕常亮（默认开），避免自动锁屏后部分机型停流；按电源键手动锁屏不受影响。 */
+    fun keepScreenOn(context: Context) = prefs(context).getBoolean(KEY_KEEP_SCREEN_ON, true)
+    fun setKeepScreenOn(context: Context, v: Boolean) = prefs(context).edit().putBoolean(KEY_KEEP_SCREEN_ON, v).apply()
 
     /** 输出方向旋转角度：0=横屏，90=竖屏 */
     fun rotation(context: Context) = prefs(context).getInt(KEY_ROTATION, 0)

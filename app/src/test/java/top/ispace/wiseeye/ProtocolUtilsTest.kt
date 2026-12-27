@@ -86,7 +86,9 @@ class ProtocolUtilsTest {
         assertEquals(RtmpUrl("192.168.1.23", 1935, "live", "cam"), parseRtmpUrl("rtmp://192.168.1.23/live/cam"))
         assertEquals(RtmpUrl("example.com", 1940, "app", "key?token=x"), parseRtmpUrl("rtmp://example.com:1940/app/key?token=x"))
         assertNull(parseRtmpUrl("http://example.com/live/cam"))
-        assertNull(parseRtmpUrl("rtmp://example.com/live"))
+        assertEquals(RtmpUrl("example.com", 1935, "live", ""), parseRtmpUrl("rtmp://example.com/live"))
+        assertEquals(RtmpUrl("dc4-1.rtmp.t.me", 443, "s", "key:secret", true), parseRtmpUrl("rtmps://dc4-1.rtmp.t.me/s/key:secret"))
+        assertEquals(RtmpUrl("example.com", 443, "live", "cam", true), parseRtmpUrl("rtmps://example.com:443/live/cam"))
         assertNull(parseRtmpUrl("rtmp://example.com:bad/live/cam"))
     }
 

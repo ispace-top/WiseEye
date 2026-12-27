@@ -63,7 +63,7 @@ class StreamingController(private val context: Context) {
                     pusher.onError = { msg -> Log.e(TAG, "RTMP: $msg") }
                     rtmpPusher = pusher
                 } else {
-                    Log.e(TAG, "invalid RTMP URL: $rtmpUrl")
+                    Log.e(TAG, "invalid RTMP URL (bad format)")
                 }
             }
 
