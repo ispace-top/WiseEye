@@ -241,7 +241,7 @@ class StreamService : LifecycleService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${getString(R.string.app_name)} 推流中")
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setContentIntent(contentPi)
             .addAction(0, "停止", stopPi)

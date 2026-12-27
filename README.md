@@ -1,6 +1,8 @@
 <div align="center">
   <img src="docs/banner.svg" alt="慧眼 WiseEye — 把闲置 Android 手机变成标准 IP 摄像头" width="100%">
 
+  <p><img src="docs/app-icon.png" width="84" alt="慧眼 App 图标"></p>
+
   <h1>慧眼 WiseEye</h1>
 
   <p><b>把闲置的 Android 手机，变成一台标准的 ONVIF / RTSP 网络摄像头。</b><br/>
@@ -9,7 +11,6 @@
   <p>
     <a href="https://github.com/ispace-top/WiseEye/releases/latest"><img src="https://img.shields.io/github/v/release/ispace-top/WiseEye?display_name=tag&style=flat-square&label=release" alt="Latest Release"></a>
     <a href="https://github.com/ispace-top/WiseEye/releases/tag/dev"><img src="https://img.shields.io/badge/dev-build-orange?style=flat-square&logo=android&logoColor=white" alt="Dev Build"></a>
-    <a href="https://github.com/ispace-top/WiseEye/actions/workflows/build-and-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/ispace-top/WiseEye/build-and-release.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT"></a>
     <a href="https://github.com/ispace-top/WiseEye/stargazers"><img src="https://img.shields.io/github/stars/ispace-top/WiseEye?style=flat-square&color=e8b44c" alt="Stars"></a>
   </p>
@@ -42,7 +43,7 @@
 
 <p align="center">
   <img src="docs/screenshots/main.png" alt="WiseEye 推流主界面" width="820">
-  <br/><sub>横屏输出主界面：半透明白色悬浮控制条（始终显示，尽量少遮挡摄像头画面）</sub>
+  <br/><sub>横屏输出主界面：RTSP/RTMP 用两行方形徽标区分，切换镜头 / 旋转 / 开始停止为图标按钮</sub>
 </p>
 
 <table>
@@ -162,68 +163,6 @@ ffplay -rtsp_transport tcp "rtsp://admin:admin123@192.168.1.23:8554/live"
 - 部分客户端默认使用 UDP 拉流，若黑屏请改为 **RTP over TCP**；
 - 同一路编码支持多个客户端同时拉流，但共用同一个分辨率 / 帧率 / 码率配置。
 
-## 🧠 技术架构
-
-```mermaid
-flowchart LR
-    subgraph Phone["闲置手机 · WiseEye"]
-        direction TB
-        CAM["CameraX 采集"] --> VENC["MediaCodec<br/>H.264 硬编码"]
-        MIC["AudioRecord 采集"] --> AENC["MediaCodec<br/>AAC 硬编码"]
-        VENC --> MUX["StreamSinkMultiplexer"]
-        AENC --> MUX
-        MUX --> RTSP["RTSP 服务端 :8554<br/>RTP / RTCP / SDP"]
-        MUX -.-> RTMP["RTMP 客户端<br/>（可选）"]
-        MUX --> PREV["本地预览"]
-    end
-
-    subgraph Control["控制面"]
-        WSD["WS-Discovery :3702"] --> ONVIF["ONVIF 服务 :8000<br/>Device / Media / PTZ"]
-        ONVIF --> PTZ["多摄切换 / 变焦"]
-    end
-
-    RTSP -->|"RTSP over TCP"| CLIENT["EasyNVR / VLC / NVR / 监控平台"]
-    RTMP -.->|"RTMP"| RSERVER["RTMP 服务器"]
-    CLIENT -.->|"ONVIF 发现 & 云台控制"| ONVIF
-```
-
-协议栈全部手写，不依赖第三方流媒体库：
-
-- **RTSP**：RFC 2326 会话管理，RTP over TCP interleaved，H.264（RFC 6184）与 AAC（RFC 3640）打包，SDP 双轨描述，Digest 鉴权；
-- **ONVIF**：SOAP 1.2 + WS-Discovery（Probe / ProbeMatch），Device / Media / PTZ 服务，WS-Security UsernameToken（PasswordDigest / PasswordText）；
-- **RTMP**：简单握手 + AMF0 命令 + FLV 封装（含 AVC / AAC 序列头）。
-
-### 长时值守设计
-
-```mermaid
-flowchart LR
-    S["StreamService<br/>前台服务"] --> L["三锁<br/>CPU / Wi-Fi / 组播"]
-    S --> W["看门狗<br/>每 10s 检查视频帧心跳"]
-    W -->|"15s 无帧"| R["自动重启推流"]
-    B["BootReceiver<br/>开机自启"] --> S
-    S --> N["常驻通知<br/>显示连接数 / 一键停止"]
-```
-
-## 📁 目录结构
-
-```
-WiseEye/
-├── .github/workflows/
-│   └── build-and-release.yml   # CI：dev / release APK 自动构建与发布
-├── app/src/main/java/top/ispace/wiseeye/
-│   ├── stream/                 # 采集 / 编码 / 前台服务 / 多路复用 / 变焦
-│   ├── rtsp/                   # RTSP 服务端（会话、RTP 打包、SDP、Digest）
-│   ├── onvif/                  # ONVIF 服务 + WS-Discovery
-│   ├── rtmp/                   # RTMP 推流客户端
-│   ├── keepalive/              # 三锁管理 / 看门狗 / 开机自启
-│   ├── data/                   # SharedPreferences 配置存储
-│   └── util/                   # H.264 工具 / 网络工具 / UI 工具
-├── app/src/main/res/           # 布局、图标、主题
-├── docs/banner.svg             # README 头图
-├── build.gradle.kts            # 根构建脚本（AGP 8.7 / Kotlin 2.0）
-└── gradle/                     # Gradle Wrapper 8.13
-```
-
 ## 🔋 7×24 值守建议
 
 - **保持充电**：长期运行时请插电，避免电池耗尽；
@@ -233,67 +172,6 @@ WiseEye/
 - 已支持**熄屏推流**：屏幕关闭后仍会持续编码推送，预览会自动释放以降低负载；推流时点主页顶部电源按钮可一键熄屏（首次需授予设备管理员权限，仅用 `force-lock` 策略）。默认开启「推流时保持屏幕常亮」，若个别 ROM 仍会在锁屏后停流，请保持该开关开启并将电池设为「不受限制」。
 - **Android 5.0+**：最低支持 API 21；Android 5.0/5.1 使用 MediaCodec 轮询模式（无异步回调 API）实现同一套编码链路。
 - **Android 14+ 开机自启**：Android 14 起系统禁止 App 在后台（`BOOT_COMPLETED`、进程被回收后的 `START_STICKY` 重启）创建 camera / microphone 类型的前台服务。App 会改发一条「WiseEye 推流待恢复」通知（需允许通知权限）；**点击通知打开 App 后会恢复推流**。Android 5.0–13 仍会开机直接开始；另兼容部分厂商的 `QUICKBOOT_POWERON` 广播。
-
-## 🛠️ 开发与构建
-
-环境要求：**JDK 17** 与 **Android SDK 34**（compileSdk 34 / minSdk 21）。
-
-```bash
-# 克隆仓库
-git clone https://github.com/ispace-top/WiseEye.git
-cd WiseEye
-
-# 指定本机 Android SDK 路径
-echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # Windows: sdk.dir=C\:\\Android\\sdk
-
-# 构建
-./gradlew :app:assembleDebug      # 调试包
-./gradlew :app:assembleRelease    # 正式包
-```
-
-产物位于 `app/build/outputs/apk/{debug,release}/`。
-
-### CI/CD 自动发布
-
-工作流：[`.github/workflows/build-and-release.yml`](.github/workflows/build-and-release.yml)
-
-| 触发事件 | 任务 | 产物 |
-| :--- | :--- | :--- |
-| push 到 `main`（或手动触发） | Dev build | 更新预发布 [`dev`](https://github.com/ispace-top/WiseEye/releases/tag/dev) 的 `WiseEye-dev.apk`，并上传 Actions artifact |
-| 发布 Release（published） | Release build | 正式版 APK 作为附件上传到该 Release |
-
-**版本号规则**：开发版为 `<最新 Release 版本>-dev.<run_number>`；正式版版本名取 tag（去掉 `v` 前缀），`versionCode` 取工作流运行序号，保证单调递增。
-
-**签名配置（release 必须）**：在仓库 `Settings → Secrets and variables → Actions` 添加以下 Secrets。正式版 job 在缺少 `KEYSTORE_BASE64` 时会直接失败（不再回退 debug 签名）；dev job 也会用同一把钥匙签名，这样两个渠道以及连续构建之间都能覆盖升级。
-
-```bash
-# 1. 生成签名密钥（妥善保管，丢失将无法覆盖升级）
-keytool -genkeypair -v -keystore wiseeye-release.jks -alias wiseeye \
-  -keyalg RSA -keysize 4096 -validity 36500
-
-# 2. 导出 Base64（macOS）
-base64 -i wiseeye-release.jks | pbcopy
-# Linux: base64 -w0 wiseeye-release.jks
-```
-
-| Secret | 内容 |
-| :--- | :--- |
-| `KEYSTORE_BASE64` | keystore 文件的 Base64 内容 |
-| `KEYSTORE_PASSWORD` | keystore 密码 |
-| `KEY_ALIAS` | key 别名（如 `wiseeye`） |
-| `KEY_PASSWORD` | key 密码 |
-
-**发布新版本**：
-
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-gh release create v0.2.0 --generate-notes
-```
-
-也可以在 GitHub 网页端创建 Release 并点击 Publish，工作流会自动构建并上传 APK。
-
-> ⚠️ 签名密钥丢失后，已安装的用户无法再覆盖升级（只能卸载重装）。请同时备份 keystore 和密码。
 
 ## ❓ 常见问题
 
@@ -338,7 +216,7 @@ gh release create v0.2.0 --generate-notes
 ## 🤝 贡献与反馈
 
 - 遇到问题或有功能建议，欢迎提 [Issue](https://github.com/ispace-top/WiseEye/issues)；
-- 提交代码前请确保 `./gradlew :app:assembleDebug` 可以通过；
+- 欢迎提交 Pull Request，请先说明复现步骤或使用场景；
 - 如果这个项目帮你盘活了一台旧手机，欢迎点个 **⭐ Star** 支持一下！
 
 ## 📄 License

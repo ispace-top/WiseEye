@@ -60,7 +60,7 @@
                 android:background="@drawable/bg_ios_field"
                 android:contentDescription="慧眼图标"
                 android:padding="14dp"
-                android:src="@drawable/ic_launcher" />
+                android:src="@mipmap/ic_launcher" />
 
             <TextView
                 android:id="@+id/tvName"
