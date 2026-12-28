@@ -21,6 +21,10 @@ class BootReceiver : BroadcastReceiver() {
             intent.action != "com.htc.intent.action.QUICKBOOT_POWERON"
         ) return
         if (!ConfigStore.isAutoStart(context)) return
+        if (!ConfigStore.isPrivacyAccepted(context)) {
+            Log.i(TAG, "privacy policy not accepted; skip boot auto-start")
+            return
+        }
         // 开机自启（以及应用覆盖安装后）恢复无人值守推流。
         if (Build.VERSION.SDK_INT >= 34) {
             // Android 14+ 禁止从后台（包括 BOOT_COMPLETED）创建 camera/microphone 前台服务。
