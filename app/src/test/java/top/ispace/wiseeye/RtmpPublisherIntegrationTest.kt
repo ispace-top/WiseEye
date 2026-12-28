@@ -96,7 +96,18 @@ class RtmpPublisherIntegrationTest {
         serverThread.start()
 
         val pusher = RtmpPusher()
-        assertTrue(pusher.start("rtmp://127.0.0.1:${server.localPort}/live/key?token=abc"))
+        assertTrue(
+            pusher.start(
+                "rtmp://127.0.0.1:${server.localPort}/live/key?token=abc",
+                videoWidth = 1080,
+                videoHeight = 1920,
+                fps = 25,
+                videoBitrate = 2_000_000,
+                audioSampleRate = 16_000,
+                audioChannels = 1,
+                audioBitrate = 64_000
+            )
+        )
         val connectDeadline = System.currentTimeMillis() + 5000
         while (!pusher.connected && System.currentTimeMillis() < connectDeadline) Thread.sleep(10)
         assertTrue("client should connect", pusher.connected)
@@ -122,6 +133,22 @@ class RtmpPublisherIntegrationTest {
         assertEquals(5 + 4 + 9000, video!!.payload.size)
         assertEquals(0, video.timestamp)
         assertTrue(received.any { it.type == 8 && it.payload.isNotEmpty() })
+        // FLV onMetaData 必须带上编码器实际输出的宽高（这里是竖屏 1080x1920）。
+        val meta = received.firstOrNull { it.type == 18 }
+        assertNotNull(meta)
+        assertEquals(1, meta!!.streamId)
+        val values = Amf0.decodeValues(meta.payload)
+        assertEquals("@setDataFrame", values[0])
+        assertEquals("onMetaData", values[1])
+        @Suppress("UNCHECKED_CAST")
+        val props = values[2] as Map<String, Any?>
+        assertEquals(1080.0, props["width"])
+        assertEquals(1920.0, props["height"])
+        assertEquals(7.0, props["videocodecid"])
+        assertEquals(25.0, props["framerate"])
+        assertEquals(10.0, props["audiocodecid"])
+        assertEquals(true, props["hasVideo"])
+        assertEquals(true, props["hasAudio"])
         assertFalse(pusher.connected)
         server.close()
     }

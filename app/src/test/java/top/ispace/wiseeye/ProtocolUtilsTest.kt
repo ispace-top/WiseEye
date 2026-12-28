@@ -2,6 +2,7 @@ package top.ispace.wiseeye
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -9,6 +10,7 @@ import org.junit.Test
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.rtmp.Amf0
 import top.ispace.wiseeye.rtmp.RtmpUrl
+import top.ispace.wiseeye.rtmp.isTelegramRtmpUrl
 import top.ispace.wiseeye.rtmp.parseRtmpUrl
 import top.ispace.wiseeye.rtsp.DigestAuth
 import top.ispace.wiseeye.rtsp.RtcpSender
@@ -125,4 +127,13 @@ class ProtocolUtilsTest {
         assertEquals("status", map["level"])
         assertNotNull(map["code"])
     }
+
+    @Test
+    fun telegramRtmpHostIsRecognized() {
+        assertTrue(isTelegramRtmpUrl("rtmps://dc5-1.rtmp.t.me/s/key:secret"))
+        assertTrue(isTelegramRtmpUrl("rtmp://rtmp.t.me/s/key"))
+        assertFalse(isTelegramRtmpUrl("rtmp://a.rtmp.youtube.com/live2/key"))
+        assertFalse(isTelegramRtmpUrl("rtmp://10.1.1.163:1935/live/test"))
+    }
+
 }

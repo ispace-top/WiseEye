@@ -24,12 +24,13 @@ import java.util.concurrent.Executor
  *
  * CameraX 的 Preview 对 MediaCodec 这类 Surface 不会自动旋转像素。本类在独立 GL 线程上
  * 用 SurfaceTexture 的变换矩阵把相机 buffer 转到设备自然方向，再按界面方向（竖屏 0°、
- * 横屏 90°）额外旋转，画出不拉伸、方向正确的画面到编码器 Surface。
+ * 横屏 90°）额外旋转，把不拉伸、方向正确的画面画到一个或多个编码器 Surface。
+ *
+ * 多输出共用一个相机输入纹理和 EGL context，用于「RTSP 保持竖屏、Telegram RTMP 单独
+ * 输出 16:9 黑边画布」这类需要不同画布尺寸/铺放方式的场景。
  */
 class CameraGlRenderer(
-    private val outputSurface: Surface,
-    private val outWidth: Int,
-    private val outHeight: Int,
+    private val outputs: List<CameraOutput>,
     /**
      * 矩阵（SurfaceTexture 的 transform）已经把相机 buffer 转到设备自然方向，
      * 这里再按界面方向额外逆时针旋转的角度：竖屏 0°、横屏 90°。
@@ -44,7 +45,7 @@ class CameraGlRenderer(
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
-    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private val eglSurfaces = arrayOfNulls<EGLSurface>(outputs.size)
     private var program = 0
     private var textureId = 0
     private val texMatrix = FloatArray(16)
@@ -60,7 +61,7 @@ class CameraGlRenderer(
     private var coverLoc = -1
     private var requestWidth = 0
     private var requestHeight = 0
-    private var lastLoggedCover = Float.NaN
+    private var lastLoggedScales: List<Float>? = null
     private var texLogged = false
     /** SurfaceTexture 变换矩阵解析结果：用于镜像补偿与日志。 */
     private var textureTransform = TextureTransform(0, false)
@@ -90,7 +91,7 @@ class CameraGlRenderer(
         val normalized = ((degrees % 360) + 360) % 360
         handler.post {
             sensorRotationDegrees = normalized
-            lastLoggedCover = Float.NaN
+            lastLoggedScales = null
         }
     }
 
@@ -136,7 +137,8 @@ class CameraGlRenderer(
             mirror = desiredMirror
             texLogged = false
             textureTransform = TextureTransform(0, false)
-            Log.i(TAG, "attach request=${requestWidth}x${requestHeight} out=${outWidth}x${outHeight} mirror=$mirror")
+            lastLoggedScales = null
+            Log.i(TAG, "attach request=${requestWidth}x${requestHeight} outputs=${outputDescription(outputs)} mirror=$mirror")
 
             request.setTransformationInfoListener(executor) { info ->
                 handler.post {
@@ -181,9 +183,20 @@ class CameraGlRenderer(
             val contextAttrs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
             context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttrs, 0)
             if (context == EGL14.EGL_NO_CONTEXT) throw RuntimeException("eglCreateContext failed")
-            eglSurface = EGL14.eglCreateWindowSurface(display, config, outputSurface, intArrayOf(EGL14.EGL_NONE), 0)
-            if (eglSurface == EGL14.EGL_NO_SURFACE) throw RuntimeException("eglCreateWindowSurface failed")
-            if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) throw RuntimeException("eglMakeCurrent failed")
+            if (outputs.isEmpty()) throw RuntimeException("no GL output")
+            for ((index, output) in outputs.withIndex()) {
+                val surface = EGL14.eglCreateWindowSurface(
+                    display, config, output.surface, intArrayOf(EGL14.EGL_NONE), 0
+                )
+                if (surface == EGL14.EGL_NO_SURFACE) {
+                    throw RuntimeException("eglCreateWindowSurface failed (output $index)")
+                }
+                eglSurfaces[index] = surface
+            }
+            val firstSurface = eglSurfaces[0] ?: throw RuntimeException("no EGL surface")
+            if (!EGL14.eglMakeCurrent(display, firstSurface, firstSurface, context)) {
+                throw RuntimeException("eglMakeCurrent failed")
+            }
 
             program = buildProgram()
             posLoc = GLES20.glGetAttribLocation(program, "aPosition")
@@ -200,9 +213,10 @@ class CameraGlRenderer(
             texCoordBuffer = ByteBuffer.allocateDirect(4 * 2 * fpp).order(ByteOrder.nativeOrder()).asFloatBuffer()
                 .put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)).also { it.position(0) }
             initialized = true
-            Log.i(TAG, "GL renderer ready (${outWidth}x${outHeight})")
+            Log.i(TAG, "GL renderer ready (${outputDescription(outputs)})")
         } catch (e: Exception) {
             Log.e(TAG, "GL initialize failed", e)
+            cleanup()
             initialized = false
         }
     }
@@ -216,7 +230,7 @@ class CameraGlRenderer(
             val analysis = analyzeTextureTransform(texMatrix)
             if (!texLogged || analysis != textureTransform) {
                 texLogged = true
-                Log.i(TAG, "texMatrix rotation=${analysis.rotation} mirrored=${analysis.mirrored} source=${requestWidth}x${requestHeight} out=${outWidth}x${outHeight}")
+                Log.i(TAG, "texMatrix rotation=${analysis.rotation} mirrored=${analysis.mirrored} source=${requestWidth}x${requestHeight} outputs=${outputDescription(outputs)}")
             }
             textureTransform = analysis
             drawFrame(st.timestamp)
@@ -239,28 +253,33 @@ class CameraGlRenderer(
         return if (swap) requestHeight to requestWidth else requestWidth to requestHeight
     }
 
-    /**
-     * 自然方向画面再按界面方向旋转后，与输出尺寸宽高比不同时，做「居中裁剪铺满」而不是拉伸。
-     * 这是像素坐标系中的统一缩放系数，必须在像素空间（而不是 NDC 空间）乘到顶点上。
-     */
-    private fun computeCoverScale(): Float {
-        if (requestWidth <= 0 || requestHeight <= 0) return 1f
+    /** 自然方向画面再按界面方向旋转后的宽高。 */
+    private fun visibleSize(): Pair<Int, Int> {
         val (naturalW, naturalH) = naturalSize()
         val rot = ((outputRotationDegrees % 360) + 360) % 360
         val uprightW = if (rot == 90 || rot == 270) naturalH else naturalW
         val uprightH = if (rot == 90 || rot == 270) naturalW else naturalH
-        val scale = maxOf(outWidth.toFloat() / uprightW, outHeight.toFloat() / uprightH)
-        if (scale != lastLoggedCover) {
-            lastLoggedCover = scale
-            Log.i(TAG, "cover scale=$scale source=${requestWidth}x${requestHeight} sensorRot=$sensorRotationDegrees matrixRot=${textureTransform.rotation} extraRot=$outputRotationDegrees out=${outWidth}x${outHeight}")
-        }
-        return scale
+        return uprightW to uprightH
+    }
+
+    /**
+     * 像素坐标系中的统一缩放系数（必须在像素空间而不是 NDC 空间乘到顶点上）：
+     * fit=true 取较小的比例，完整显示且留黑边；fit=false 取较大的比例，居中裁满。
+     */
+    private fun scaleFor(output: CameraOutput, uprightW: Int, uprightH: Int): Float {
+        if (requestWidth <= 0 || requestHeight <= 0) return 1f
+        val sx = output.width.toFloat() / uprightW
+        val sy = output.height.toFloat() / uprightH
+        return if (output.fit) minOf(sx, sy) else maxOf(sx, sy)
     }
 
     private fun drawFrame(timestampNanos: Long) {
-        GLES20.glViewport(0, 0, outWidth, outHeight)
-        GLES20.glClearColor(0f, 0f, 0f, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        val (uprightW, uprightH) = visibleSize()
+        val scales = outputs.map { scaleFor(it, uprightW, uprightH) }
+        if (scales != lastLoggedScales) {
+            lastLoggedScales = scales
+            Log.i(TAG, "scales=${scales.joinToString(",")} source=${requestWidth}x${requestHeight} sensorRot=$sensorRotationDegrees matrixRot=${textureTransform.rotation} extraRot=$outputRotationDegrees outputs=${outputDescription(outputs)}")
+        }
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
@@ -273,19 +292,33 @@ class CameraGlRenderer(
         // 相对目标镜像状态再决定 shader 是否翻转，避免镜像被抵消。
         GLES20.glUniform1f(mirrorLoc, if (mirror != textureTransform.mirrored) -1f else 1f)
         GLES20.glUniform2f(sourceSizeLoc, naturalW.toFloat(), naturalH.toFloat())
-        GLES20.glUniform2f(outSizeLoc, outWidth.toFloat(), outHeight.toFloat())
-        GLES20.glUniform1f(coverLoc, computeCoverScale())
         GLES20.glEnableVertexAttribArray(posLoc)
         GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
         GLES20.glEnableVertexAttribArray(texLoc)
         GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        for ((index, output) in outputs.withIndex()) {
+            val surface = eglSurfaces[index] ?: continue
+            if (!EGL14.eglMakeCurrent(display, surface, surface, context)) {
+                Log.w(TAG, "eglMakeCurrent failed for output $index: ${EGL14.eglGetError()}")
+                continue
+            }
+            GLES20.glViewport(0, 0, output.width, output.height)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glUniform2f(outSizeLoc, output.width.toFloat(), output.height.toFloat())
+            GLES20.glUniform1f(coverLoc, scales[index])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (timestampNanos > 0) EGLExt.eglPresentationTimeANDROID(display, surface, timestampNanos)
+            if (!EGL14.eglSwapBuffers(display, surface)) {
+                Log.w(TAG, "eglSwapBuffers failed for output $index: ${EGL14.eglGetError()}")
+            }
+        }
         GLES20.glDisableVertexAttribArray(posLoc)
         GLES20.glDisableVertexAttribArray(texLoc)
-
-        if (timestampNanos > 0) EGLExt.eglPresentationTimeANDROID(display, eglSurface, timestampNanos)
-        if (!EGL14.eglSwapBuffers(display, eglSurface)) {
-            Log.w(TAG, "eglSwapBuffers failed: ${EGL14.eglGetError()}")
+        // updateTexImage 需要 EGL context 处于 current 状态；恢复第一个输出为 current，
+        // 下一帧进来时即可直接 updateTexImage。
+        eglSurfaces.firstOrNull()?.let {
+            EGL14.eglMakeCurrent(display, it, it, context)
         }
     }
 
@@ -368,18 +401,25 @@ class CameraGlRenderer(
             textureId = 0
             if (display != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-                if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
+                for ((index, surface) in eglSurfaces.withIndex()) {
+                    if (surface != null && surface != EGL14.EGL_NO_SURFACE) {
+                        EGL14.eglDestroySurface(display, surface)
+                    }
+                    eglSurfaces[index] = null
+                }
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                 // 不要调用 eglTerminate：EGL_DEFAULT_DISPLAY 是进程级共享资源，
                 // 摄像头切换/重启时新 renderer 可能正在同一 display 上初始化。
             }
-            eglSurface = EGL14.EGL_NO_SURFACE
             context = EGL14.EGL_NO_CONTEXT
             display = EGL14.EGL_NO_DISPLAY
         } catch (e: Exception) {
             Log.w(TAG, "GL cleanup error", e)
         }
     }
+
+    private fun outputDescription(list: List<CameraOutput>): String =
+        list.joinToString("+") { "${it.width}x${it.height}${if (it.fit) ":fit" else ""}" }
 
     companion object {
         private const val TAG = "CameraGlRenderer"
