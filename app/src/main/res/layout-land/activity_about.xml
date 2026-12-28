@@ -47,12 +47,17 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/about_side_padding"
-            android:paddingTop="8dp"
-            android:paddingEnd="@dimen/about_side_padding"
-            android:paddingBottom="24dp">
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/about_side_padding"
+                android:paddingTop="8dp"
+                android:paddingEnd="@dimen/about_side_padding"
+                android:paddingBottom="24dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -335,6 +340,7 @@
                         android:contentDescription=""
                         android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
+            </LinearLayout>
             </LinearLayout>
 
             <FrameLayout

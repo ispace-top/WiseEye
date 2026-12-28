@@ -13,9 +13,12 @@
   h2 { font-size: 17px; margin: 22px 0 6px; }
   .meta { color: #8e8e93; font-size: 13px; margin-bottom: 12px; }
   .card { background: #fff; border-radius: 14px; padding: 14px 16px; margin: 12px 0; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 14px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 0.5px solid #e5e5ea; vertical-align: top; }
-  th { background: #f7f7fa; color: #1c1c1e; font-weight: 600; }
+  .sdk-table { font-size: 14px; }
+  .sdk-table thead { display: none; }
+  .sdk-table, .sdk-table tbody, .sdk-table tr, .sdk-table td { display: block; width: 100%; }
+  .sdk-table tr { background: #fff; border-radius: 12px; margin-bottom: 10px; padding: 10px 12px; box-sizing: border-box; }
+  .sdk-table td { border: none; padding: 4px 0; text-align: left; }
+  .sdk-table td::before { content: attr(data-label); display: block; color: #1c1c1e; font-weight: 600; }
   a { color: #007aff; text-decoration: none; }
   .note { color: #6b6b70; font-size: 13px; }
 </style>
@@ -29,13 +32,13 @@
 </div>
 
 <h2>开源基础库</h2>
-<table>
+<table class="sdk-table">
   <thead><tr><th>名称</th><th>提供方</th><th>用途</th><th>数据收集</th></tr></thead>
   <tbody>
-    <tr><td>AndroidX（AppCompat / Core / Activity / Lifecycle 等）</td><td>Google / Android Open Source Project</td><td>界面、生命周期与系统兼容</td><td>不向开发者回传个人数据</td></tr>
-    <tr><td>CameraX（camera-core / camera-camera2 / camera-lifecycle / camera-view）</td><td>Google / Android Open Source Project</td><td>相机预览与采集</td><td>不向开发者回传个人数据</td></tr>
-    <tr><td>Material Components for Android</td><td>Google</td><td>界面组件</td><td>不向开发者回传个人数据</td></tr>
-    <tr><td>Kotlin Standard Library</td><td>JetBrains</td><td>Kotlin 运行时</td><td>不向开发者回传个人数据</td></tr>
+    <tr><td data-label="名称">AndroidX（AppCompat / Core / Activity / Lifecycle 等）</td><td data-label="提供方">Google / Android Open Source Project</td><td data-label="用途">界面、生命周期与系统兼容</td><td data-label="数据收集">不向开发者回传个人数据</td></tr>
+    <tr><td data-label="名称">CameraX（camera-core / camera-camera2 / camera-lifecycle / camera-view）</td><td data-label="提供方">Google / Android Open Source Project</td><td data-label="用途">相机预览与采集</td><td data-label="数据收集">不向开发者回传个人数据</td></tr>
+    <tr><td data-label="名称">Material Components for Android</td><td data-label="提供方">Google</td><td data-label="用途">界面组件</td><td data-label="数据收集">不向开发者回传个人数据</td></tr>
+    <tr><td data-label="名称">Kotlin Standard Library</td><td data-label="提供方">JetBrains</td><td data-label="用途">Kotlin 运行时</td><td data-label="数据收集">不向开发者回传个人数据</td></tr>
   </tbody>
 </table>
 
