@@ -25,7 +25,7 @@ class CameraManager(private val context: Context) {
 
     private var provider: ProcessCameraProvider? = null
     private var zoomController: ZoomController? = null
-    private var surface: Surface? = null
+    private var outputs: List<CameraOutput> = emptyList()
     private var lifecycleOwner: LifecycleOwner? = null
     private var facing = CameraSelector.LENS_FACING_BACK
     private var rotation = Surface.ROTATION_0
@@ -40,21 +40,20 @@ class CameraManager(private val context: Context) {
     var onCameraState: ((List<Int>, Int) -> Unit)? = null
 
     private var glRenderer: CameraGlRenderer? = null
-    private var rendererOutW = 0
-    private var rendererOutH = 0
+    private var rendererOutputs: List<CameraOutput>? = null
     private var rendererOutRotation = -1
     private var width = 1280
     private var height = 720
 
     fun bind(
-        surface: Surface,
+        outputs: List<CameraOutput>,
         lifecycleOwner: LifecycleOwner,
         facing: Int = CameraSelector.LENS_FACING_BACK,
         rotation: Int = 0,
         width: Int = 1280,
         height: Int = 720
     ) {
-        this.surface = surface
+        this.outputs = outputs
         this.lifecycleOwner = lifecycleOwner
         this.facing = facing
         this.rotation = rotation
@@ -121,7 +120,7 @@ class CameraManager(private val context: Context) {
     }
 
     private fun doBind() {
-        val s = surface ?: return
+        if (outputs.isEmpty()) return
         val lo = lifecycleOwner ?: return
         val main = ContextCompat.getMainExecutor(context)
         val future = ProcessCameraProvider.getInstance(context)
@@ -153,22 +152,21 @@ class CameraManager(private val context: Context) {
                     ).build()
 
                 p.unbindAll()
-                val outW = if (rotation == 90) rawH else rawW
-                val outH = if (rotation == 90) rawW else rawH
                 // 摄像头切换 / 预览刷新时复用同一个 GL renderer。旧实现在每次切换时
                 // release 旧 renderer 并新建，旧 cleanup 的 eglTerminate 与新的 EGL
                 // context 竞争，可能让新摄像头帧写不到编码器 Surface（预览已是前置，
                 // 服务端却仍是后置）。复用的 renderer 只需更新镜像并 attach 新 request。
                 val extraRotation = rendererRotationFor(rotation)
+                // 输出 Surface 在一个推流会话内保持不变；用引用相等判断复用，避免 Surface
+                // 未实现结构比较时误判成需要重建 EGL。
                 val renderer = glRenderer?.takeIf {
-                    rendererOutW == outW && rendererOutH == outH && rendererOutRotation == extraRotation
+                    rendererOutputs === outputs && rendererOutRotation == extraRotation
                 }
                     ?: run {
                         glRenderer?.release()
-                        CameraGlRenderer(s, outW, outH, extraRotation).also {
+                        CameraGlRenderer(outputs, extraRotation).also {
                             glRenderer = it
-                            rendererOutW = outW
-                            rendererOutH = outH
+                            rendererOutputs = outputs
                             rendererOutRotation = extraRotation
                         }
                     }
@@ -199,8 +197,7 @@ class CameraManager(private val context: Context) {
                 Log.e(TAG, "camera bind failed", e)
                 glRenderer?.release()
                 glRenderer = null
-                rendererOutW = 0
-                rendererOutH = 0
+                rendererOutputs = null
                 rendererOutRotation = -1
                 onError?.invoke("camera bind failed: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -216,10 +213,9 @@ class CameraManager(private val context: Context) {
         }
         glRenderer?.release()
         glRenderer = null
-        rendererOutW = 0
-        rendererOutH = 0
+        rendererOutputs = null
         rendererOutRotation = -1
-        surface = null
+        outputs = emptyList()
         lifecycleOwner = null
         zoomController = null
     }

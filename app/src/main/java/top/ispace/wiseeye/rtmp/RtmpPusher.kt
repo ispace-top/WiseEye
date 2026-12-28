@@ -57,6 +57,16 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
     private var outChunkSize = 128
     private var publishStreamId = 0
 
+    // FLV onMetaData 字段。宽高必须是编码器实际输出的画布尺寸（竖屏时已是旋转后的宽高），
+    // 否则会像 v1.2.6 之前那样被 RTMP 平台按错误的方向/比例显示。
+    private var metaVideoWidth = 0
+    private var metaVideoHeight = 0
+    private var metaFps = 0
+    private var metaVideoBitrate = 0
+    private var metaAudioSampleRate = 0
+    private var metaAudioChannels = 0
+    private var metaAudioBitrate = 0
+
     // ---------------------------------------------------------------------
     // 生命周期
     // ---------------------------------------------------------------------
@@ -65,10 +75,26 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
      * 立即返回：解析 URL 并在独立线程中连接/发布。返回 false 表示 URL 非法。
      * 旧实现从主线程调 connect() 做 Socket 连接，会抛 NetworkOnMainThreadException。
      */
-    fun start(url: String): Boolean {
+    fun start(
+        url: String,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0,
+        fps: Int = 0,
+        videoBitrate: Int = 0,
+        audioSampleRate: Int = 0,
+        audioChannels: Int = 0,
+        audioBitrate: Int = 0
+    ): Boolean {
         val parsed = parseRtmpUrl(url) ?: return false
         stop()
         queue.clear()
+        metaVideoWidth = videoWidth
+        metaVideoHeight = videoHeight
+        metaFps = fps
+        metaVideoBitrate = videoBitrate
+        metaAudioSampleRate = audioSampleRate
+        metaAudioChannels = audioChannels
+        metaAudioBitrate = audioBitrate
         active = true
         thread = Thread({ run(parsed) }, "RtmpPusher").also {
             it.isDaemon = true
@@ -160,6 +186,7 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
 
             s.soTimeout = 0
             startReader()
+            if (metaVideoWidth > 0 && metaVideoHeight > 0) sendMetaData()
 
             var sps: ByteArray? = null
             var pps: ByteArray? = null
@@ -371,6 +398,41 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
     // FLV 封装 / 数据发送
     // ---------------------------------------------------------------------
 
+    /**
+     * 发布后、首个媒体包前发送 FLV `onMetaData`。宽高是编码器实际输出尺寸：
+     * 通用 RTMP 目标（如 YouTube）依赖它正确识别竖屏；Telegram 群组/频道直播则由
+     * 调用方在推流前将画面适配到 16:9 画布（服务端固定 1280x720，不保持宽高比）。
+     */
+    private fun sendMetaData() {
+        val entries = mutableListOf<Pair<String, Any>>(
+            "duration" to 0.0,
+            "width" to metaVideoWidth.toDouble(),
+            "height" to metaVideoHeight.toDouble(),
+            "videodatarate" to metaVideoBitrate / 1000.0,
+            "framerate" to metaFps.toDouble(),
+            "videocodecid" to 7.0,
+            "encoder" to "WiseEye"
+        )
+        val hasAudio = metaAudioSampleRate > 0
+        if (hasAudio) {
+            entries += "audiodatarate" to metaAudioBitrate / 1000.0
+            entries += "audiosamplerate" to metaAudioSampleRate.toDouble()
+            entries += "audiosamplesize" to 16.0
+            entries += "stereo" to (metaAudioChannels > 1)
+            entries += "audiochannels" to metaAudioChannels.toDouble()
+            entries += "audiocodecid" to 10.0
+        }
+        entries += "hasVideo" to true
+        entries += "hasAudio" to hasAudio
+        entries += "hasMetadata" to true
+
+        val payload = ByteArrayOutputStream()
+        payload.write(Amf0.string("@setDataFrame"))
+        payload.write(Amf0.string("onMetaData"))
+        payload.write(Amf0.ecmaArray(entries))
+        writeMessage(3, 18, publishStreamId, 0, payload.toByteArray())
+    }
+
     private fun sendAvcSequenceHeader(sps: ByteArray, pps: ByteArray) {
         if (sps.size < 4) return
         val body = ByteArrayOutputStream()
@@ -511,6 +573,15 @@ class RtmpPusher : VideoFrameSink, AudioFrameSink {
 }
 
 internal data class RtmpUrl(val host: String, val port: Int, val app: String, val stream: String, val tls: Boolean = false)
+
+/**
+ * Telegram 的 RTMP 直播（群组/频道）服务端固定把画面缩放为 1280x720 且不保持宽高比。
+ * 仅对 Telegram 的 RTMP 域名做 16:9 黑边适配；其他 RTMP 目标仍发送原始方向码流。
+ */
+internal fun isTelegramRtmpUrl(url: String): Boolean {
+    val host = parseRtmpUrl(url)?.host?.lowercase() ?: return false
+    return host == "rtmp.t.me" || host.endsWith(".rtmp.t.me")
+}
 
 internal class RtmpMessage(val type: Int, val streamId: Int, val timestamp: Int, val payload: ByteArray)
 
@@ -685,15 +756,35 @@ internal object Amf0 {
         b.write(0x03)
         for ((k, v) in entries) {
             b.write(utf8(k))
-            when (v) {
-                is String -> b.write(string(v))
-                is Double -> b.write(number(v))
-                is Boolean -> b.write(byteArrayOf(0x01, if (v) 1 else 0))
-                else -> b.write(nullValue())
-            }
+            writeValue(b, v)
         }
         b.write(0x00); b.write(0x00); b.write(0x09)
         return b.toByteArray()
+    }
+
+    /** FLV onMetaData 使用的 AMF0 ECMA Array（0x08）。 */
+    fun ecmaArray(entries: List<Pair<String, Any>>): ByteArray {
+        val b = ByteArrayOutputStream()
+        b.write(0x08)
+        val count = entries.size
+        b.write((count shr 24) and 0xFF); b.write((count shr 16) and 0xFF)
+        b.write((count shr 8) and 0xFF); b.write(count and 0xFF)
+        for ((k, v) in entries) {
+            b.write(utf8(k))
+            writeValue(b, v)
+        }
+        b.write(0x00); b.write(0x00); b.write(0x09)
+        return b.toByteArray()
+    }
+
+    private fun writeValue(b: ByteArrayOutputStream, v: Any) {
+        when (v) {
+            is String -> b.write(string(v))
+            is Double -> b.write(number(v))
+            is Boolean -> b.write(byteArrayOf(0x01, if (v) 1 else 0))
+            is Number -> b.write(number(v.toDouble()))
+            else -> b.write(nullValue())
+        }
     }
 
     fun decodeValues(data: ByteArray): List<Any?> {
