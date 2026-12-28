@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.view.Surface
 
 class CameraCycleTest {
 
@@ -13,6 +14,21 @@ class CameraCycleTest {
         assertFalse(CameraManager.shouldShowCameraPicker(listOf(0, 1)))
         assertFalse(CameraManager.shouldShowCameraPicker(listOf(2)))
         assertTrue(CameraManager.shouldShowCameraPicker(listOf(0, 1, 2)))
+    }
+
+    @Test
+    fun resolutionAspectGate() {
+        assertTrue(CameraManager.is16By9(1280, 720))
+        assertTrue(CameraManager.is16By9(1920, 1080))
+        assertFalse(CameraManager.is16By9(640, 480))
+    }
+
+    @Test
+    fun targetRotationMatchesOutputOrientation() {
+        assertEquals(Surface.ROTATION_90, CameraManager.targetRotationFor(90))
+        assertEquals(Surface.ROTATION_0, CameraManager.targetRotationFor(0))
+        assertEquals(0, CameraManager.rendererRotationFor(90))
+        assertEquals(90, CameraManager.rendererRotationFor(0))
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalLensFacing
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -39,6 +40,9 @@ class CameraManager(private val context: Context) {
     var onCameraState: ((List<Int>, Int) -> Unit)? = null
 
     private var glRenderer: CameraGlRenderer? = null
+    private var rendererOutW = 0
+    private var rendererOutH = 0
+    private var rendererOutRotation = -1
     private var width = 1280
     private var height = 720
 
@@ -128,25 +132,47 @@ class CameraManager(private val context: Context) {
                 // 没有后置摄像头（例如只有 USB 外置摄像头的开发板）时，自动落到第一个可用摄像头。
                 val available = availableFacings(p)
                 if (available.isNotEmpty() && facing !in available) facing = available.first()
-                // 用户会按输出方向把手机转成横 / 竖使用（本 App 的 requestedOrientation 也同步切换）。
-                // 横屏(config=0，手机横放) → target 0，CameraX rotationDegrees=90；
-                // 竖屏(config=90，手机竖放) → target 90，rotationDegrees=0。
-                // CameraGlRenderer 再按这个角度做像素级旋转和居中裁剪。
-                val targetRotation = if (rotation == 90) Surface.ROTATION_90 else Surface.ROTATION_0
+                // 本 App 的 rotation=90 表示竖屏输出（Activity 锁竖屏）、0 表示横屏输出。
+                // CameraX targetRotation 沿用已验证的映射：竖屏 → ROTATION_90、横屏 → ROTATION_0。
+                // 编码流的最终方向由 CameraGlRenderer 按 SurfaceTexture 矩阵 + 界面方向处理。
+                val targetRotation = targetRotationFor(rotation)
                 val rawW = width.coerceAtLeast(1)
                 val rawH = height.coerceAtLeast(1)
+                // 不指定时 CameraX 默认按 4:3 选尺寸，会把「1280x720 / 1920x1080」
+                // 选成 1280x960 / 1920x1440，随后 cover 裁剪成巨大局部画面。
+                // 让 AspectRatioStrategy 跟着用户选的输出比例走，才会得到对应的 16:9 / 4:3 流。
+                val aspectStrategy = if (is16By9(rawW, rawH)) {
+                    AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+                } else {
+                    AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+                }
                 val resSelector = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(aspectStrategy)
                     .setResolutionStrategy(
                         ResolutionStrategy(Size(rawW, rawH), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                     ).build()
 
                 p.unbindAll()
-                glRenderer?.release()
-                glRenderer = null
                 val outW = if (rotation == 90) rawH else rawW
                 val outH = if (rotation == 90) rawW else rawH
-                val renderer = CameraGlRenderer(s, outW, outH, mirrorFront = facing == CameraSelector.LENS_FACING_FRONT)
-                glRenderer = renderer
+                // 摄像头切换 / 预览刷新时复用同一个 GL renderer。旧实现在每次切换时
+                // release 旧 renderer 并新建，旧 cleanup 的 eglTerminate 与新的 EGL
+                // context 竞争，可能让新摄像头帧写不到编码器 Surface（预览已是前置，
+                // 服务端却仍是后置）。复用的 renderer 只需更新镜像并 attach 新 request。
+                val extraRotation = rendererRotationFor(rotation)
+                val renderer = glRenderer?.takeIf {
+                    rendererOutW == outW && rendererOutH == outH && rendererOutRotation == extraRotation
+                }
+                    ?: run {
+                        glRenderer?.release()
+                        CameraGlRenderer(s, outW, outH, extraRotation).also {
+                            glRenderer = it
+                            rendererOutW = outW
+                            rendererOutH = outH
+                            rendererOutRotation = extraRotation
+                        }
+                    }
+                renderer.setMirrorFront(facing == CameraSelector.LENS_FACING_FRONT)
 
                 // 编码器预览（推流用）
                 val encoderPreview = Preview.Builder().setResolutionSelector(resSelector).build()
@@ -163,6 +189,8 @@ class CameraManager(private val context: Context) {
                 } ?: Log.w(TAG, "显示预览未绑定(surfaceProvider 为 null)")
                 val selector = CameraSelector.Builder().requireLensFacing(facing).build()
                 val camera = p.bindToLifecycle(lo, selector, *useCases.toTypedArray())
+                // 用稳定的传感器方向决定矩阵后的画面宽高是否互换（90/270° 交换）。
+                renderer.setSensorRotationDegrees(camera.cameraInfo.sensorRotationDegrees)
                 zoomController = ZoomControllerFactory.create(camera)
                 zoomController?.let { onZoomReady?.invoke(it) }
                 Log.i(TAG, "camera facing=$facing available=$available")
@@ -171,6 +199,9 @@ class CameraManager(private val context: Context) {
                 Log.e(TAG, "camera bind failed", e)
                 glRenderer?.release()
                 glRenderer = null
+                rendererOutW = 0
+                rendererOutH = 0
+                rendererOutRotation = -1
                 onError?.invoke("camera bind failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }, main)
@@ -185,6 +216,9 @@ class CameraManager(private val context: Context) {
         }
         glRenderer?.release()
         glRenderer = null
+        rendererOutW = 0
+        rendererOutH = 0
+        rendererOutRotation = -1
         surface = null
         lifecycleOwner = null
         zoomController = null
@@ -199,6 +233,19 @@ class CameraManager(private val context: Context) {
          */
         /** 可选朝向超过两种（后置/前置/USB 外置）时用列表选择，而不是盲目循环。 */
         internal fun shouldShowCameraPicker(available: List<Int>): Boolean = available.size > 2
+
+        /** 与 AspectRatioStrategy 配套：16:9 请求必须显式指定 16:9 策略，否则 CameraX 默认 4:3。 */
+        internal fun is16By9(width: Int, height: Int): Boolean = width * 9 == height * 16
+
+        /** 已验证的 CameraX targetRotation 映射：竖屏(rotation=90) → ROTATION_90，横屏 → ROTATION_0。 */
+        internal fun targetRotationFor(configRotation: Int): Int =
+            if (configRotation == 90) Surface.ROTATION_90 else Surface.ROTATION_0
+
+        /**
+         * SurfaceTexture 矩阵已经给出设备自然方向的画面。再按界面方向额外逆时针旋转：
+         * 竖屏 0°、横屏 90°；旋转由 GL 顶点几何完成。
+         */
+        internal fun rendererRotationFor(configRotation: Int): Int = if (configRotation == 90) 0 else 90
 
         internal fun nextFacing(available: List<Int>, current: Int): Int {
             if (available.isEmpty()) {
