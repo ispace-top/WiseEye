@@ -81,11 +81,11 @@ jobs:
           WISEEYE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           WISEEYE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleDebug \
+          ./gradlew :app:assembleGithubDebug \
             -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
             -PversionNameOverride="${{ steps.version.outputs.base }}-dev.${GITHUB_RUN_NUMBER}"
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/WiseEye-dev.apk
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk dist/WiseEye-dev.apk
 
       - name: Upload dev APK artifact
         uses: actions/upload-artifact@v7
@@ -175,12 +175,21 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          ./gradlew :app:assembleRelease \
+          # GitHub 渠道保持无广告；五个商店渠道使用同一 versionCode / versionName，仅渠道标识与广告开关不同。
+          ./gradlew :app:assembleGithubRelease \
+            :app:assembleXiaomiRelease \
+            :app:assembleOppoRelease \
+            :app:assembleVivoRelease \
+            :app:assembleHonorRelease \
+            :app:assembleHuaweiRelease \
             -PrequireReleaseSigning=true \
             -PversionCodeOverride="${GITHUB_RUN_NUMBER}" \
             -PversionNameOverride="${VERSION}"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/WiseEye-${TAG}.apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "dist/WiseEye-${TAG}.apk"
+          for flavor in xiaomi oppo vivo honor huawei; do
+            cp "app/build/outputs/apk/${flavor}/release/app-${flavor}-release.apk" "dist/WiseEye-${TAG}-${flavor}.apk"
+          done
 
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v7
