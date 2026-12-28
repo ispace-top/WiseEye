@@ -27,6 +27,8 @@ class CameraCycleTest {
     fun targetRotationMatchesOutputOrientation() {
         assertEquals(Surface.ROTATION_90, CameraManager.targetRotationFor(90))
         assertEquals(Surface.ROTATION_0, CameraManager.targetRotationFor(0))
+        assertEquals(0, CameraManager.rendererRotationFor(90))
+        assertEquals(90, CameraManager.rendererRotationFor(0))
     }
 
     @Test

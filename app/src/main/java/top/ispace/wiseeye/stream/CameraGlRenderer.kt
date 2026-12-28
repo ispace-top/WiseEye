@@ -22,14 +22,19 @@ import java.util.concurrent.Executor
 /**
  * CameraX Preview 的 SurfaceRequest → OpenGL 旋转/镜像 → MediaCodec input Surface。
  *
- * CameraX 的 Preview.setTargetRotation 只会下发 SurfaceRequest.TransformationInfo，
- * 对 MediaCodec 这类 Surface 不会自动旋转像素——应用必须按 rotationDegrees 自己转。
- * 这个类在独立 GL 线程上把相机纹理按 rotationDegrees 顺时针旋转后画到编码器 Surface。
+ * CameraX 的 Preview 对 MediaCodec 这类 Surface 不会自动旋转像素。本类在独立 GL 线程上
+ * 用 SurfaceTexture 的变换矩阵把相机 buffer 转到设备自然方向，再按界面方向（竖屏 0°、
+ * 横屏 90°）额外旋转，画出不拉伸、方向正确的画面到编码器 Surface。
  */
 class CameraGlRenderer(
     private val outputSurface: Surface,
     private val outWidth: Int,
     private val outHeight: Int,
+    /**
+     * 矩阵（SurfaceTexture 的 transform）已经把相机 buffer 转到设备自然方向，
+     * 这里再按界面方向额外逆时针旋转的角度：竖屏 0°、横屏 90°。
+     */
+    private val outputRotationDegrees: Int = 0,
     mirrorFront: Boolean = false
 ) {
     @Volatile
@@ -56,6 +61,16 @@ class CameraGlRenderer(
     private var requestWidth = 0
     private var requestHeight = 0
     private var lastLoggedCover = Float.NaN
+    private var texLogged = false
+    /** SurfaceTexture 变换矩阵解析结果：用于镜像补偿与日志。 */
+    private var textureTransform = TextureTransform(0, false)
+    /**
+     * 相机传感器方向（CameraInfo.sensorRotationDegrees）。矩阵把 buffer 转到自然方向时，
+     * 只有 90/270° 才会交换宽高；用这个稳定值而不是逐帧矩阵，避免切换摄像头的过渡帧
+     * 短暂给出错误旋转（已实测前置刚 attach 时矩阵会先给 180° 再回到 270°）。
+     * -1 表示尚未设置，此时退回用矩阵判断。
+     */
+    private var sensorRotationDegrees = -1
 
     private var surfaceTexture: SurfaceTexture? = null
     private var currentRequest: SurfaceRequest? = null
@@ -68,6 +83,15 @@ class CameraGlRenderer(
     fun setMirrorFront(front: Boolean) {
         desiredMirror = front
         handler.post { mirror = front }
+    }
+
+    /** 相机绑定后设置稳定的传感器方向，用于判断矩阵后画面宽高是否互换。 */
+    fun setSensorRotationDegrees(degrees: Int) {
+        val normalized = ((degrees % 360) + 360) % 360
+        handler.post {
+            sensorRotationDegrees = normalized
+            lastLoggedCover = Float.NaN
+        }
     }
 
     init {
@@ -110,6 +134,8 @@ class CameraGlRenderer(
             currentRequest = request
             rotationDegrees = 0
             mirror = desiredMirror
+            texLogged = false
+            textureTransform = TextureTransform(0, false)
             Log.i(TAG, "attach request=${requestWidth}x${requestHeight} out=${outWidth}x${outHeight} mirror=$mirror")
 
             request.setTransformationInfoListener(executor) { info ->
@@ -187,6 +213,12 @@ class CameraGlRenderer(
         try {
             st.updateTexImage()
             st.getTransformMatrix(texMatrix)
+            val analysis = analyzeTextureTransform(texMatrix)
+            if (!texLogged || analysis != textureTransform) {
+                texLogged = true
+                Log.i(TAG, "texMatrix rotation=${analysis.rotation} mirrored=${analysis.mirrored} source=${requestWidth}x${requestHeight} out=${outWidth}x${outHeight}")
+            }
+            textureTransform = analysis
             drawFrame(st.timestamp)
         } catch (e: Exception) {
             Log.e(TAG, "draw frame failed", e)
@@ -194,18 +226,33 @@ class CameraGlRenderer(
     }
 
     /**
-     * 旋转到自然方向后的画面尺寸与输出尺寸宽高比不同时，做「居中裁剪铺满」而不是拉伸。
+     * 经 SurfaceTexture 变换矩阵处理后的画面才是设备自然方向的画面。矩阵带 90/270°
+     * 旋转时，其宽高与 request.resolution 相比是互换的；几何体必须按这个尺寸建，
+     * 否则会把竖屏画面按横屏的宽高比采样，出现严重横向拉伸。
+     */
+    private fun naturalSize(): Pair<Int, Int> {
+        val swap = if (sensorRotationDegrees >= 0) {
+            sensorRotationSwapsDimensions(sensorRotationDegrees)
+        } else {
+            textureTransform.swapsDimensions
+        }
+        return if (swap) requestHeight to requestWidth else requestWidth to requestHeight
+    }
+
+    /**
+     * 自然方向画面再按界面方向旋转后，与输出尺寸宽高比不同时，做「居中裁剪铺满」而不是拉伸。
      * 这是像素坐标系中的统一缩放系数，必须在像素空间（而不是 NDC 空间）乘到顶点上。
      */
     private fun computeCoverScale(): Float {
         if (requestWidth <= 0 || requestHeight <= 0) return 1f
-        val rot = ((rotationDegrees % 360) + 360) % 360
-        val uprightW = if (rot == 90 || rot == 270) requestHeight else requestWidth
-        val uprightH = if (rot == 90 || rot == 270) requestWidth else requestHeight
+        val (naturalW, naturalH) = naturalSize()
+        val rot = ((outputRotationDegrees % 360) + 360) % 360
+        val uprightW = if (rot == 90 || rot == 270) naturalH else naturalW
+        val uprightH = if (rot == 90 || rot == 270) naturalW else naturalH
         val scale = maxOf(outWidth.toFloat() / uprightW, outHeight.toFloat() / uprightH)
         if (scale != lastLoggedCover) {
             lastLoggedCover = scale
-            Log.i(TAG, "cover scale=$scale source=${requestWidth}x${requestHeight} rot=$rotationDegrees out=${outWidth}x${outHeight}")
+            Log.i(TAG, "cover scale=$scale source=${requestWidth}x${requestHeight} sensorRot=$sensorRotationDegrees matrixRot=${textureTransform.rotation} extraRot=$outputRotationDegrees out=${outWidth}x${outHeight}")
         }
         return scale
     }
@@ -218,11 +265,14 @@ class CameraGlRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
-        // rotationDegrees 是相机给出的需旋转角度；在 y-up 的像素坐标里按该角度旋转
-        // （原实现直接在 NDC 里旋转，在非方形 viewport 下会变成非均匀拉伸）。
-        GLES20.glUniform1f(rotationLoc, rotationDegrees.toFloat())
-        GLES20.glUniform1f(mirrorLoc, if (mirror) -1f else 1f)
-        GLES20.glUniform2f(sourceSizeLoc, requestWidth.toFloat(), requestHeight.toFloat())
+        val (naturalW, naturalH) = naturalSize()
+        // 矩阵已经把 buffer 转到自然方向；这里只按界面方向额外旋转，不能再用
+        // rotationDegrees 叠加，否则同一角度会被旋转两次。
+        GLES20.glUniform1f(rotationLoc, outputRotationDegrees.toFloat())
+        // 前置预览需要镜像，但前置摄像头的变换矩阵本身通常已经包含一次镜像，
+        // 相对目标镜像状态再决定 shader 是否翻转，避免镜像被抵消。
+        GLES20.glUniform1f(mirrorLoc, if (mirror != textureTransform.mirrored) -1f else 1f)
+        GLES20.glUniform2f(sourceSizeLoc, naturalW.toFloat(), naturalH.toFloat())
         GLES20.glUniform2f(outSizeLoc, outWidth.toFloat(), outHeight.toFloat())
         GLES20.glUniform1f(coverLoc, computeCoverScale())
         GLES20.glEnableVertexAttribArray(posLoc)
