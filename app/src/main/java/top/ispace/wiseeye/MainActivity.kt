@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var streaming = false
     private var pendingAutoStart = false
     private var copyText = ""
+    private var privacyDialog: AlertDialog? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private val permissionLauncher =
@@ -134,6 +135,7 @@ class MainActivity : AppCompatActivity() {
             // 放回主线程队列，避免与即将发生的 onResume（会把 streaming 重新同步为 service 状态）抢时序。
             handler.post {
                 if (pendingAutoStart) {
+                    if (!ensurePrivacyAccepted()) return@post
                     pendingAutoStart = false
                     if (!StreamService.isRunning) requestPermissionAndStart()
                 }
@@ -144,6 +146,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         streaming = StreamService.isRunning
+        if (!ensurePrivacyAccepted()) {
+            updateUi()
+            return
+        }
         PreviewViewProvider.surfaceProvider = previewView.surfaceProvider
         if (streaming) {
             // 重新绑定相机，恢复本地预览
@@ -170,7 +176,49 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /** 未同意隐私政策时展示不可取消的同意弹窗，并阻止权限申请/开播/自动恢复。 */
+    private fun ensurePrivacyAccepted(): Boolean {
+        if (ConfigStore.isPrivacyAccepted(this)) return true
+        showPrivacyConsentDialog()
+        return false
+    }
+
+    private fun showPrivacyConsentDialog() {
+        if (isFinishing || isDestroyed) return
+        if (privacyDialog?.isShowing == true) return
+        privacyDialog = AlertDialog.Builder(this)
+            .setTitle("欢迎使用慧眼 WiseEye")
+            .setMessage(
+                "我们重视你的隐私。请先阅读《隐私政策》和《第三方 SDK 清单》。\n\n" +
+                    "本版本仅在本地处理相机与麦克风画面，未接入广告、统计或推送类第三方 SDK。" +
+                    "相机、麦克风权限会在你点击“开始推流”时申请。\n\n" +
+                    "点击“同意并继续”即表示你已阅读并同意上述条款。"
+            )
+            .setCancelable(false)
+            .setPositiveButton("同意并继续") { _, _ ->
+                ConfigStore.acceptPrivacyPolicy(this)
+                if (StreamService.isRunning) {
+                    startService(Intent(this, StreamService::class.java).apply {
+                        action = StreamService.ACTION_REFRESH_PREVIEW
+                    })
+                }
+                if (pendingAutoStart && !StreamService.isRunning) {
+                    pendingAutoStart = false
+                    requestPermissionAndStart()
+                }
+            }
+            .setNegativeButton("不同意并退出") { _, _ ->
+                finishAndRemoveTask()
+            }
+            .setNeutralButton("隐私政策") { _, _ ->
+                PrivacyActivity.open(this, PrivacyActivity.PAGE_PRIVACY)
+            }
+            .setOnDismissListener { privacyDialog = null }
+            .show()
+    }
+
     private fun requestPermissionAndStart() {
+        if (!ensurePrivacyAccepted()) return
         val need = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             need.add(Manifest.permission.CAMERA)

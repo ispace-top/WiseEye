@@ -29,6 +29,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.IPCam">
 
+        <meta-data
+            android:name="top.ispace.wiseeye.CHANNEL"
+            android:value="${appChannel}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -38,6 +42,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".PrivacyActivity"
+            android:exported="false"
+            android:label="隐私政策" />
 
         <activity
             android:name=".ConfigActivity"

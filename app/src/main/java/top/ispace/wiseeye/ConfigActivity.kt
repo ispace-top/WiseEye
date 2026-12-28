@@ -5,10 +5,12 @@ import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import top.ispace.wiseeye.ads.AdSlot
 import top.ispace.wiseeye.data.ConfigStore
 import top.ispace.wiseeye.util.UiUtil
 import com.google.android.material.button.MaterialButton
@@ -40,6 +42,7 @@ class ConfigActivity : AppCompatActivity() {
         setContentView(R.layout.activity_config)
         UiUtil.applyLightSystemBars(this)
         UiUtil.applyContentInsets(findViewById(R.id.root))
+        AdSlot.bind(this, findViewById<ViewGroup>(R.id.adSlot))
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         spResolution = findViewById(R.id.spResolution)

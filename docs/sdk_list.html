@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>慧眼 WiseEye 第三方 SDK 清单</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 18px 18px 36px; background: #f2f2f7; color: #1c1c1e;
+         font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+         font-size: 15px; line-height: 1.75; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  h2 { font-size: 17px; margin: 22px 0 6px; }
+  .meta { color: #8e8e93; font-size: 13px; margin-bottom: 12px; }
+  .card { background: #fff; border-radius: 14px; padding: 14px 16px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 0.5px solid #e5e5ea; vertical-align: top; }
+  th { background: #f7f7fa; color: #1c1c1e; font-weight: 600; }
+  a { color: #007aff; text-decoration: none; }
+  .note { color: #6b6b70; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>第三方 SDK 清单</h1>
+<p class="meta">生效日期：2026-12-28　｜　对应应用：慧眼 WiseEye</p>
+
+<div class="card">
+<p><strong>当前版本未接入广告、统计、推送或崩溃上报类第三方 SDK。</strong>本清单仅列出应用运行所依赖的开源基础库，便于你了解应用的组成。若未来版本接入广告 SDK，我们会在启用前更新本清单、隐私政策并在应用内重新征求你的同意。</p>
+</div>
+
+<h2>开源基础库</h2>
+<table>
+  <thead><tr><th>名称</th><th>提供方</th><th>用途</th><th>数据收集</th></tr></thead>
+  <tbody>
+    <tr><td>AndroidX（AppCompat / Core / Activity / Lifecycle 等）</td><td>Google / Android Open Source Project</td><td>界面、生命周期与系统兼容</td><td>不向开发者回传个人数据</td></tr>
+    <tr><td>CameraX（camera-core / camera-camera2 / camera-lifecycle / camera-view）</td><td>Google / Android Open Source Project</td><td>相机预览与采集</td><td>不向开发者回传个人数据</td></tr>
+    <tr><td>Material Components for Android</td><td>Google</td><td>界面组件</td><td>不向开发者回传个人数据</td></tr>
+    <tr><td>Kotlin Standard Library</td><td>JetBrains</td><td>Kotlin 运行时</td><td>不向开发者回传个人数据</td></tr>
+  </tbody>
+</table>
+
+<h2>说明</h2>
+<ul>
+  <li>上述组件在设备本地运行，不包含独立的广告/统计/推送功能，也不向开发者服务器上传信息。</li>
+  <li>本应用使用的系统组件（MediaCodec、Camera2、WebView 等）由 Android 系统提供。</li>
+  <li>你自行配置的 RTSP/RTMP 服务不属于本应用的 SDK；向其推流时，适用该服务自身的隐私政策。</li>
+</ul>
+
+<p><a href="privacy.html">返回《隐私政策》</a></p>
+<p class="note">如对本清单有疑问，可通过 GitHub 项目提交问题：https://github.com/ispace-top/WiseEye/issues</p>
+</body>
+</html>

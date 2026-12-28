@@ -73,6 +73,33 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // 同一 applicationId、同一 release 签名、同一 versionCode；渠道只作为构建标识，
+    // 不使用 applicationIdSuffix，避免各商店包无法互相覆盖升级。
+    flavorDimensions += "channel"
+    val channels = mapOf(
+        "github" to false,
+        "xiaomi" to true,
+        "oppo" to true,
+        "vivo" to true,
+        "honor" to true,
+        "huawei" to true
+    )
+    productFlavors {
+        channels.forEach { (name, adsEnabled) ->
+            create(name) {
+                dimension = "channel"
+                buildConfigField("String", "APP_CHANNEL", "\"$name\"")
+                buildConfigField("boolean", "ADS_ENABLED", adsEnabled.toString())
+                resValue("string", "app_channel", name)
+                manifestPlaceholders["appChannel"] = name
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

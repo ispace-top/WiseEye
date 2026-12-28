@@ -4,8 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import top.ispace.wiseeye.ads.AdSlot
 import top.ispace.wiseeye.util.UiUtil
 
 class AboutActivity : AppCompatActivity() {
@@ -32,6 +34,13 @@ class AboutActivity : AppCompatActivity() {
         findViewById<View>(R.id.rowHomepage).setOnClickListener {
             openUrl("https://ispace.top")
         }
+        findViewById<View>(R.id.rowPrivacy).setOnClickListener {
+            PrivacyActivity.open(this, PrivacyActivity.PAGE_PRIVACY)
+        }
+        findViewById<View>(R.id.rowSdk).setOnClickListener {
+            PrivacyActivity.open(this, PrivacyActivity.PAGE_SDK)
+        }
+        AdSlot.bind(this, findViewById<ViewGroup>(R.id.adSlot))
     }
 
     private fun openUrl(url: String) {

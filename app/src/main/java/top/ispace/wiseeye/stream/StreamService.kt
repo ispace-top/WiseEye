@@ -52,6 +52,12 @@ class StreamService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // 未同意隐私政策前，任何入口（包括系统重拉 service）都不得开始相机/推流。
+        if (intent?.action != ACTION_STOP && !ConfigStore.isPrivacyAccepted(this)) {
+            Log.w(TAG, "privacy policy not accepted; ignoring stream action")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 shouldStream = false

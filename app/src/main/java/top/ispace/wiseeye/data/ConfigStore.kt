@@ -23,6 +23,7 @@ object ConfigStore {
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_PUSH_MODE = "push_mode"
     private const val KEY_DEVICE_UUID = "device_uuid"
+    private const val KEY_PRIVACY_CONSENT_VERSION = "privacy_consent_version"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -86,4 +87,19 @@ object ConfigStore {
     /** 输出方向旋转角度：0=横屏，90=竖屏 */
     fun rotation(context: Context) = prefs(context).getInt(KEY_ROTATION, 0)
     fun setRotation(context: Context, v: Int) = prefs(context).edit().putInt(KEY_ROTATION, v).apply()
+
+    /**
+     * 隐私政策版本。政策有实质变化时递增，已同意的用户会重新看到首启同意页。
+     * 新安装默认 0，必须同意后才能开始推流。
+     */
+    const val CURRENT_PRIVACY_VERSION = 1
+
+    fun privacyConsentVersion(context: Context): Int =
+        prefs(context).getInt(KEY_PRIVACY_CONSENT_VERSION, 0)
+
+    fun isPrivacyAccepted(context: Context): Boolean =
+        privacyConsentVersion(context) >= CURRENT_PRIVACY_VERSION
+
+    fun acceptPrivacyPolicy(context: Context) =
+        prefs(context).edit().putInt(KEY_PRIVACY_CONSENT_VERSION, CURRENT_PRIVACY_VERSION).apply()
 }
