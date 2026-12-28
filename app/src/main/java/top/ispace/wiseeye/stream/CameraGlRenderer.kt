@@ -30,8 +30,10 @@ class CameraGlRenderer(
     private val outputSurface: Surface,
     private val outWidth: Int,
     private val outHeight: Int,
-    private val mirrorFront: Boolean = false
+    mirrorFront: Boolean = false
 ) {
+    @Volatile
+    private var desiredMirror = mirrorFront
     private val thread = HandlerThread("WiseEyeGl").also { it.start() }
     private val handler = Handler(thread.looper)
 
@@ -53,6 +55,7 @@ class CameraGlRenderer(
     private var coverLoc = -1
     private var requestWidth = 0
     private var requestHeight = 0
+    private var lastLoggedCover = Float.NaN
 
     private var surfaceTexture: SurfaceTexture? = null
     private var currentRequest: SurfaceRequest? = null
@@ -60,6 +63,12 @@ class CameraGlRenderer(
     private var mirror = false
     private var released = false
     private var initialized = false
+
+    /** 切换摄像头时复用 renderer：更新前置摄像头是否镜像后再 attach 新 SurfaceRequest。 */
+    fun setMirrorFront(front: Boolean) {
+        desiredMirror = front
+        handler.post { mirror = front }
+    }
 
     init {
         handler.post { initialize() }
@@ -100,10 +109,16 @@ class CameraGlRenderer(
             surfaceTexture = st
             currentRequest = request
             rotationDegrees = 0
-            mirror = mirrorFront
+            mirror = desiredMirror
+            Log.i(TAG, "attach request=${requestWidth}x${requestHeight} out=${outWidth}x${outHeight} mirror=$mirror")
 
             request.setTransformationInfoListener(executor) { info ->
-                handler.post { rotationDegrees = info.rotationDegrees }
+                handler.post {
+                    if (rotationDegrees != info.rotationDegrees) {
+                        Log.i(TAG, "transform rotation=${info.rotationDegrees} crop=${info.cropRect}")
+                    }
+                    rotationDegrees = info.rotationDegrees
+                }
             }
 
             val surface = Surface(st)
@@ -187,7 +202,12 @@ class CameraGlRenderer(
         val rot = ((rotationDegrees % 360) + 360) % 360
         val uprightW = if (rot == 90 || rot == 270) requestHeight else requestWidth
         val uprightH = if (rot == 90 || rot == 270) requestWidth else requestHeight
-        return maxOf(outWidth.toFloat() / uprightW, outHeight.toFloat() / uprightH)
+        val scale = maxOf(outWidth.toFloat() / uprightW, outHeight.toFloat() / uprightH)
+        if (scale != lastLoggedCover) {
+            lastLoggedCover = scale
+            Log.i(TAG, "cover scale=$scale source=${requestWidth}x${requestHeight} rot=$rotationDegrees out=${outWidth}x${outHeight}")
+        }
+        return scale
     }
 
     private fun drawFrame(timestampNanos: Long) {
@@ -300,7 +320,8 @@ class CameraGlRenderer(
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
                 if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
-                EGL14.eglTerminate(display)
+                // 不要调用 eglTerminate：EGL_DEFAULT_DISPLAY 是进程级共享资源，
+                // 摄像头切换/重启时新 renderer 可能正在同一 display 上初始化。
             }
             eglSurface = EGL14.EGL_NO_SURFACE
             context = EGL14.EGL_NO_CONTEXT
