@@ -21,6 +21,11 @@
     <img src="https://img.shields.io/badge/H.264%20%2B%20AAC-hardware-4C8DFF?style=flat-square" alt="Hardware codec">
     <img src="https://img.shields.io/badge/ONVIF-Profile%20S-9CC4FF?style=flat-square" alt="ONVIF Profile S">
   </p>
+  <p>
+    <a href="https://linux.do" alt="LINUX DO">
+      <img src="https://img.shields.io/badge/LINUX-DO-FFB003?style=flat-square" alt="LINUX DO 社区">
+    </a>
+  </p>
 </div>
 
 ---
