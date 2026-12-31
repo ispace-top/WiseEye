@@ -38,4 +38,13 @@ object H264Utils {
 
     /** NAL 类型（nal header 低 5 位） */
     fun nalType(nal: ByteArray): Int = if (nal.isEmpty()) -1 else (nal[0].toInt() and 0x1F)
+
+    /** 给 NAL 单元补上 4 字节 Annex-B 起始码（用于 MP4 的 csd-0/csd-1）。 */
+    fun withStartCode(nal: ByteArray): ByteArray {
+        val out = ByteArray(4 + nal.size)
+        out[3] = 1
+        System.arraycopy(nal, 0, out, 4, nal.size)
+        return out
+    }
+
 }

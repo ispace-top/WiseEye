@@ -27,7 +27,14 @@ class OnvifServer(
     private val fps: Int = 25,
     private val username: String = "admin",
     private val password: String = "admin123",
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val mainBitrate: Int = 2_000_000,
+    private val subStreamEnabled: Boolean = false,
+    private val subRtspPort: Int = rtspPort + 1,
+    private val subWidth: Int = 0,
+    private val subHeight: Int = 0,
+    private val subFps: Int = 15,
+    private val subBitrate: Int = 512_000
 ) {
 
     private val manufacturer = "ispace"
@@ -151,14 +158,14 @@ class OnvifServer(
             body.contains("GetScopes") -> scopesResponse()
             body.contains("GetNetworkInterfaces") -> networkInterfacesResponse()
             body.contains("GetProfiles") -> profilesResponse()
-            body.contains("GetStreamUri") -> streamUriResponse()
+            body.contains("GetStreamUri") -> streamUriResponse(body)
             body.contains("GetSnapshotUri") -> faultResponse("The action requested is not supported")
             body.contains("GetVideoSources") -> videoSourcesResponse()
             body.contains("GetVideoSourceConfigurations") -> videoSourceConfigurationsResponse()
             body.contains("GetVideoSourceConfiguration") -> videoSourceConfigurationResponse()
             body.contains("GetVideoEncoderConfigurationOptions") -> videoEncoderOptionsResponse()
             body.contains("GetVideoEncoderConfigurations") -> videoEncoderConfigurationsResponse()
-            body.contains("GetVideoEncoderConfiguration") -> videoEncoderConfigurationResponse()
+            body.contains("GetVideoEncoderConfiguration") -> videoEncoderConfigurationResponse(body)
             body.contains("GetAudioSourceConfigurations") -> audioSourceConfigurationsResponse()
             body.contains("GetAudioSourceConfiguration") -> audioSourceConfigurationResponse()
             body.contains("GetAudioEncoderConfigurations") -> audioEncoderConfigurationsResponse()
@@ -445,23 +452,52 @@ class OnvifServer(
 </tds:GetNetworkInterfacesResponse>"""
     )
 
-    private fun profilesResponse(): String = envelope(
-        """<trt:GetProfilesResponse>
-<trt:Profiles token="MainProfile" fixed="true">
+    private fun profilesResponse(): String {
+        val mainProfile = """<trt:Profiles token="MainProfile" fixed="true">
 <tt:Name>MainProfile</tt:Name>
 <tt:VideoSourceConfiguration token="VideoSourceToken"><tt:Name>VideoSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>VideoSourceToken</tt:SourceToken><tt:Bounds x="0" y="0" width="$width" height="$height"/></tt:VideoSourceConfiguration>
 <tt:AudioSourceConfiguration token="AudioSourceToken"><tt:Name>AudioSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>AudioSourceToken</tt:SourceToken></tt:AudioSourceConfiguration>
-<tt:VideoEncoderConfiguration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:VideoEncoderConfiguration>
-<tt:AudioEncoderConfiguration token="AudioEncoderToken"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:AudioEncoderConfiguration>
-</trt:Profiles>
+${videoEncoderConfigurationXml("VideoEncoderToken", "VideoEncoderConfig", width, height, fps, mainBitrate)}
+${audioEncoderConfigurationXml("AudioEncoderToken")}
+</trt:Profiles>"""
+        val subProfile = if (subStreamEnabled && subWidth > 0 && subHeight > 0) {
+            """
+<trt:Profiles token="$SUB_PROFILE_TOKEN" fixed="true">
+<tt:Name>SubProfile</tt:Name>
+<tt:VideoSourceConfiguration token="VideoSourceToken"><tt:Name>VideoSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>VideoSourceToken</tt:SourceToken><tt:Bounds x="0" y="0" width="$width" height="$height"/></tt:VideoSourceConfiguration>
+<tt:AudioSourceConfiguration token="AudioSourceToken"><tt:Name>AudioSourceConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:SourceToken>AudioSourceToken</tt:SourceToken></tt:AudioSourceConfiguration>
+${videoEncoderConfigurationXml(SUB_VIDEO_ENCODER_TOKEN, "SubVideoEncoderConfig", subWidth, subHeight, subFps, subBitrate)}
+${audioEncoderConfigurationXml("AudioEncoderToken")}
+</trt:Profiles>"""
+        } else {
+            ""
+        }
+        return envelope(
+            """<trt:GetProfilesResponse>
+$mainProfile$subProfile
 </trt:GetProfilesResponse>"""
-    )
+        )
+    }
 
-    private fun streamUriResponse(): String = envelope(
-        """<trt:GetStreamUriResponse>
-<trt:MediaUri><tt:Uri>${rtspUrl()}</tt:Uri><tt:InvalidAfterConnect>false</tt:InvalidAfterConnect><tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri>
+    private fun videoEncoderConfigurationXml(token: String, name: String, w: Int, h: Int, rate: Int, bitrate: Int): String =
+        """<tt:VideoEncoderConfiguration token="$token"><tt:Name>$name</tt:Name><tt:UseCount>1</tt:UseCount>${videoEncoderFields(w, h, rate, bitrate)}</tt:VideoEncoderConfiguration>"""
+
+    private fun videoEncoderFields(w: Int, h: Int, rate: Int, bitrate: Int): String =
+        """<tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$w</tt:Width><tt:Height>$h</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$rate</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>$bitrate</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout>"""
+
+    private fun audioEncoderConfigurationXml(token: String): String =
+        """<tt:AudioEncoderConfiguration token="$token"><tt:Name>AudioEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64000</tt:Bitrate><tt:SampleRate>16000</tt:SampleRate><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></tt:AudioEncoderConfiguration>"""
+
+    private fun streamUriResponse(body: String): String {
+        val token = extractTag(body, "ProfileToken")
+        if (token == SUB_PROFILE_TOKEN && !subStreamEnabled) return faultResponse("Profile not found")
+        val uri = if (token == SUB_PROFILE_TOKEN) subRtspUrl() else rtspUrl()
+        return envelope(
+            """<trt:GetStreamUriResponse>
+<trt:MediaUri><tt:Uri>$uri</tt:Uri><tt:InvalidAfterConnect>false</tt:InvalidAfterConnect><tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri>
 </trt:GetStreamUriResponse>"""
-    )
+        )
+    }
 
     private fun snapshotUriResponse(): String = envelope(
         """<trt:GetSnapshotUriResponse>
@@ -481,6 +517,7 @@ class OnvifServer(
 <tt:QualityRange><tt:Min>1</tt:Min><tt:Max>5</tt:Max></tt:QualityRange>
 <tt:H264>
 <tt:ResolutionsAvailable><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:ResolutionsAvailable>
+${if (subStreamEnabled && subWidth > 0 && subHeight > 0) "<tt:ResolutionsAvailable><tt:Width>$subWidth</tt:Width><tt:Height>$subHeight</tt:Height></tt:ResolutionsAvailable>" else ""}
 <tt:GovLengthRange><tt:Min>10</tt:Min><tt:Max>60</tt:Max></tt:GovLengthRange>
 <tt:FrameRateRange><tt:Min>15</tt:Min><tt:Max>30</tt:Max></tt:FrameRateRange>
 <tt:EncodingIntervalRange><tt:Min>1</tt:Min><tt:Max>1</tt:Max></tt:EncodingIntervalRange>
@@ -504,17 +541,34 @@ class OnvifServer(
 </trt:GetVideoSourceConfigurationsResponse>"""
     )
 
-    private fun videoEncoderConfigurationResponse(): String = envelope(
-        """<trt:GetVideoEncoderConfigurationResponse>
-<trt:Configuration token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configuration>
+    private fun videoEncoderConfigurationResponse(body: String): String {
+        val isSub = subStreamEnabled && extractTag(body, "ConfigurationToken") == SUB_VIDEO_ENCODER_TOKEN
+        val token = if (isSub) SUB_VIDEO_ENCODER_TOKEN else "VideoEncoderToken"
+        val name = if (isSub) "SubVideoEncoderConfig" else "VideoEncoderConfig"
+        val w = if (isSub) subWidth else width
+        val h = if (isSub) subHeight else height
+        val rate = if (isSub) subFps else fps
+        val bitrate = if (isSub) subBitrate else mainBitrate
+        return envelope(
+            """<trt:GetVideoEncoderConfigurationResponse>
+<trt:Configuration token="$token"><tt:Name>$name</tt:Name><tt:UseCount>1</tt:UseCount>${videoEncoderFields(w, h, rate, bitrate)}</trt:Configuration>
 </trt:GetVideoEncoderConfigurationResponse>"""
-    )
+        )
+    }
 
-    private fun videoEncoderConfigurationsResponse(): String = envelope(
-        """<trt:GetVideoEncoderConfigurationsResponse>
-<trt:Configurations token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>$height</tt:Height></tt:Resolution><tt:Quality>4</tt:Quality><tt:RateControl><tt:FrameRateLimit>$fps</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2000000</tt:BitrateLimit></tt:RateControl><tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT0S</tt:SessionTimeout></trt:Configurations>
+    private fun videoEncoderConfigurationsResponse(): String {
+        val main = """<trt:Configurations token="VideoEncoderToken"><tt:Name>VideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount>${videoEncoderFields(width, height, fps, mainBitrate)}</trt:Configurations>"""
+        val sub = if (subStreamEnabled && subWidth > 0 && subHeight > 0) {
+            """<trt:Configurations token="$SUB_VIDEO_ENCODER_TOKEN"><tt:Name>SubVideoEncoderConfig</tt:Name><tt:UseCount>1</tt:UseCount>${videoEncoderFields(subWidth, subHeight, subFps, subBitrate)}</trt:Configurations>"""
+        } else {
+            ""
+        }
+        return envelope(
+            """<trt:GetVideoEncoderConfigurationsResponse>
+$main$sub
 </trt:GetVideoEncoderConfigurationsResponse>"""
-    )
+        )
+    }
 
     private fun audioSourceConfigurationResponse(): String = envelope(
         """<trt:GetAudioSourceConfigurationResponse>
@@ -558,12 +612,15 @@ $bodyXml
     private fun mediaUrl(): String = "${httpBase()}/onvif/media_service"
     private fun ptzUrl(): String = "${httpBase()}/onvif/ptz_service"
     private fun rtspUrl(): String = "rtsp://${ip()}:$rtspPort/live"
+    private fun subRtspUrl(): String = "rtsp://${ip()}:$subRtspPort/live_sub"
 
     companion object {
         private const val TAG = "OnvifServer"
         private const val MAX_HTTP_HEADER_BYTES = 64 * 1024
         private const val MAX_HTTP_BODY_BYTES = 1024 * 1024
         private const val CREATED_TOLERANCE_MS = 10 * 60 * 1000L
+        private const val SUB_PROFILE_TOKEN = "SubProfile"
+        private const val SUB_VIDEO_ENCODER_TOKEN = "SubVideoEncoderToken"
         private val ISO_TIME = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?$""")
     }
 }

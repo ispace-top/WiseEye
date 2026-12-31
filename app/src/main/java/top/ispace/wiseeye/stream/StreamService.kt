@@ -122,6 +122,7 @@ class StreamService : LifecycleService() {
         lockManager.acquire()
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
+        subStreamActive = controller.subStreamActive
         handler.removeCallbacks(watchdog)
         handler.postDelayed(watchdog, WATCHDOG_INTERVAL)
         Log.i(TAG, "streaming started")
@@ -133,6 +134,7 @@ class StreamService : LifecycleService() {
         controller.stop()
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
+        subStreamActive = controller.subStreamActive
         Log.i(TAG, "streaming restarted")
     }
 
@@ -159,6 +161,7 @@ class StreamService : LifecycleService() {
         if (controller.isStreaming) controller.stop()
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
+        subStreamActive = controller.subStreamActive
         Log.i(TAG, "streaming retry #$retryAttempt")
     }
 
@@ -182,6 +185,7 @@ class StreamService : LifecycleService() {
                     lockManager.acquire()
                     streamStartedAt = System.currentTimeMillis()
                     controller.start(this@StreamService)
+                    subStreamActive = controller.subStreamActive
                 } else if (last > 0) {
                     retryAttempt = 0
                 }
@@ -196,6 +200,7 @@ class StreamService : LifecycleService() {
         handler.removeCallbacksAndMessages(null)
         isRunning = false
         controller.stop()
+        subStreamActive = false
         cameraFacings = emptyList()
         currentCameraFacing = -1
         lockManager.release()
@@ -262,6 +267,9 @@ class StreamService : LifecycleService() {
         const val EXTRA_CAMERA_FACING = "top.ispace.wiseeye.extra.CAMERA_FACING"
         @Volatile var cameraFacings: List<Int> = emptyList()
         @Volatile var currentCameraFacing: Int = -1
+        /** 当前推流会话里子码流是否实际可用（编码器 + 第二 RTSP 服务启动成功）。 */
+        @Volatile var subStreamActive: Boolean = false
+            private set
         private const val WATCHDOG_STALL_MS = 15_000L
         private const val RETRY_BASE_MS = 3_000L
         private const val MAX_RETRY_ATTEMPTS = 5

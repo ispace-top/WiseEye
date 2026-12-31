@@ -404,6 +404,11 @@
                         android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。推流时点主页顶部电源按钮可一键熄屏（首次需授予设备管理权限，熄屏后前台服务继续推流）；若个别机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
                         android:textColor="@color/ios_secondary_label"
                         android:textSize="13sp" />
+
+                    <include
+                        layout="@layout/include_advanced_settings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
                 </LinearLayout>
 
                 <Space

@@ -44,8 +44,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPlaceholder: TextView
     private lateinit var tvUrl: TextView
     private lateinit var tvRtmpUrl: TextView
+    private lateinit var tvSubUrl: TextView
     private lateinit var rowRtspUrl: LinearLayout
     private lateinit var rowRtmpUrl: LinearLayout
+    private lateinit var rowSubRtspUrl: LinearLayout
     private lateinit var tvCopy: TextView
     private lateinit var btnToggle: ImageButton
     private lateinit var btnSettings: ImageButton
@@ -59,6 +61,13 @@ class MainActivity : AppCompatActivity() {
     private var copyText = ""
     private var privacyDialog: AlertDialog? = null
     private val handler = Handler(Looper.getMainLooper())
+    /** 推流启动后服务是异步的，定期刷新以显示实际可用的子码流地址（启动失败则不显示）。 */
+    private val uiRefresh = object : Runnable {
+        override fun run() {
+            updateUi()
+            if (streaming) handler.postDelayed(this, 2_000L)
+        }
+    }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -80,8 +89,10 @@ class MainActivity : AppCompatActivity() {
         tvPlaceholder = findViewById(R.id.tvPlaceholder)
         tvUrl = findViewById(R.id.tvUrl)
         tvRtmpUrl = findViewById(R.id.tvRtmpUrl)
+        tvSubUrl = findViewById(R.id.tvSubUrl)
         rowRtspUrl = findViewById(R.id.rowRtspUrl)
         rowRtmpUrl = findViewById(R.id.rowRtmpUrl)
+        rowSubRtspUrl = findViewById(R.id.rowSubRtspUrl)
         tvCopy = findViewById(R.id.tvCopy)
         btnToggle = findViewById(R.id.btnToggle)
         btnSettings = findViewById(R.id.btnSettings)
@@ -101,8 +112,10 @@ class MainActivity : AppCompatActivity() {
         btnScreenOff.setOnClickListener { lockScreenForStreaming() }
         rowRtspUrl.setOnClickListener { copyUrl() }
         rowRtmpUrl.setOnClickListener { copyUrl() }
+        rowSubRtspUrl.setOnClickListener { copyUrl() }
         tvUrl.setOnClickListener { copyUrl() }
         tvRtmpUrl.setOnClickListener { copyUrl() }
+        tvSubUrl.setOnClickListener { copyUrl() }
         tvCopy.setOnClickListener { copyUrl() }
 
         btnSwitchCamera.setOnClickListener { pickOrSwitchCamera() }
@@ -156,6 +169,8 @@ class MainActivity : AppCompatActivity() {
             startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_REFRESH_PREVIEW })
         }
         updateUi()
+        handler.removeCallbacks(uiRefresh)
+        if (streaming) handler.postDelayed(uiRefresh, 1_000L)
         if (pendingAutoStart) {
             pendingAutoStart = false
             if (!streaming) requestPermissionAndStart()
@@ -164,6 +179,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(uiRefresh)
         // 熄屏/后台时移除显示预览，仅保留编码器推流，避免相机帧率下降
         PreviewViewProvider.surfaceProvider = null
         if (streaming) {
@@ -173,6 +189,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         PreviewViewProvider.surfaceProvider = null
+        handler.removeCallbacks(uiRefresh)
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -238,12 +256,15 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, intent)
         streaming = true
         updateUi()
+        handler.removeCallbacks(uiRefresh)
+        handler.postDelayed(uiRefresh, 1_000L)
     }
 
     private fun stopStreaming() {
         val intent = Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_STOP }
         startService(intent)
         streaming = false
+        handler.removeCallbacks(uiRefresh)
         updateUi()
     }
 
@@ -337,14 +358,23 @@ class MainActivity : AppCompatActivity() {
             val u = ConfigStore.username(this)
             val p = ConfigStore.password(this)
             val rtsp = "rtsp://$u:$p@$ip:$port/live"
+            // 只有本次会话实际启动成功（编码器 + 第二 RTSP 服务）才显示子码流地址。
+            val subRtsp = if (showRtsp && StreamService.subStreamActive) {
+                "rtsp://$u:$p@$ip:${ConfigStore.subRtspPort(this)}/live_sub"
+            } else {
+                null
+            }
             val copies = mutableListOf<String>()
             if (showRtsp) copies.add(rtsp)
+            if (subRtsp != null) copies.add(subRtsp)
             if (showRtmp) copies.add(rtmpUrl)
             tvStatus.text = "● 推流中"
             tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_green))
             if (showRtsp) tvUrl.text = rtsp
+            if (subRtsp != null) tvSubUrl.text = subRtsp
             if (showRtmp) tvRtmpUrl.text = rtmpUrl
             rowRtspUrl.visibility = if (showRtsp) View.VISIBLE else View.GONE
+            rowSubRtspUrl.visibility = if (subRtsp != null) View.VISIBLE else View.GONE
             rowRtmpUrl.visibility = if (showRtmp) View.VISIBLE else View.GONE
             if (!showRtsp && !showRtmp) {
                 tvPlaceholder.text = "推流地址配置不完整"
@@ -368,6 +398,7 @@ class MainActivity : AppCompatActivity() {
             tvPlaceholder.text = "$what 地址将在开始推流后显示"
             tvPlaceholder.visibility = View.VISIBLE
             rowRtspUrl.visibility = View.GONE
+            rowSubRtspUrl.visibility = View.GONE
             rowRtmpUrl.visibility = View.GONE
             copyText = ""
             btnToggle.setImageResource(R.drawable.ic_play)

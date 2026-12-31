@@ -75,10 +75,12 @@
 | 能力 | 说明 |
 | :--- | :--- |
 | 🎥 视频采集 | CameraX 采集 + MediaCodec H.264 硬编码，Surface 零拷贝直通编码器 |
-| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；地址用两行 4 字母的圆角方块徽标区分（蓝 RT/SP、紫 RT/MP）；切换摄像头、旋转屏幕、开始/停止均为图标圆形按钮；全新「眼睛 + 监控支架」App 图标（眼神望向由左上到右下） |
+| 🎨 界面 | iOS HIG 风格：系统分组背景、圆角卡片、胶囊按钮；主界面 / 设置 / 关于页各有横竖屏布局，并适配挖孔与系统栏安全区；地址用圆角方块徽标区分（蓝 RT/SP、青 SUB、紫 RT/MP）；切换摄像头、旋转屏幕、开始/停止均为图标圆形按钮；全新「眼睛 + 监控支架」App 图标（眼神望向由左上到右下） |
 | 🎙️ 音频采集 | AudioRecord 采集 + MediaCodec AAC-LC 硬编码（16 kHz 单声道） |
 | 📡 RTSP 服务端 | 自研实现：RTP over TCP（interleaved）、RFC 6184 H.264、RFC 3640 AAC、SDP 双轨描述、Digest 鉴权 |
-| 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权 |
+| 🧩 RTSP 双码流 | 主码流地址保持不变（默认 `8554/live`），新增低清子码流（端口 +1，默认 `8555/live_sub`）。子码流默认开启，自动按主画面比例生成 640 宽以内、最高 15 fps、512 kbps 的第二路编码，适合网页 / NVR 多画面预览；设置页可单独关闭。 |
+| 🔍 ONVIF | WS-Discovery 自动发现 + Device / Media / PTZ 服务 + WS-Security（UsernameToken）鉴权；子码流开启时 `GetProfiles` 同时提供 `MainProfile` 与 `SubProfile`，`GetStreamUri` 按 Profile 返回对应地址 |
+| 💾 本地循环录像 | 默认关闭。开启后随推流把主码流保存为约 60 秒一段的 MP4，按关键帧分段，无需二次编码；同时受「最多保留天数」和「存储空间上限」约束，超限自动删除最旧录像。录像位于应用专属目录，卸载应用会清空；当前不提供相册导出与回放 |
 | 🎮 云台变焦 | 支持前端/后端多摄切换，PTZ 连续/绝对/相对变焦（Strategy + Factory 设计模式） |
 | 📹 推流方式 | 可在设置中选择「仅 RTSP」「仅 RTMP」「RTSP + RTMP」；主页动态显示当前模式对应的地址，双路时两行同时显示。RTMP 为自研轻量客户端（握手 / AMF0 / FLV），支持 `rtmp://` 与 `rtmps://`（Telegram 直播）、带 query/token 的推流地址、MediaMTX 单段路径 |
 | 🔋 7×24 值守 | 前台服务 + CPU / Wi-Fi / 组播三把锁 + 看门狗自动重启 + 开机自启（更新后也自动恢复）+ 熄屏推流；支持 Android 5.0+ 一键熄屏（设备管理员授权） |
@@ -111,7 +113,8 @@ adb install -r WiseEye-v1.2.6.apk
    ```
 
 3. 在同一局域网的电脑 / NVR / EasyNVR 中添加该 RTSP 地址即可观看；
-4. 支持 ONVIF 的录像机 / 平台可以直接「自动发现」这台设备，无需手动填地址。
+4. 子码流默认开启，主页会额外显示一条子码流地址，例如 `rtsp://admin:admin123@192.168.1.23:8555/live_sub`；NVR 可用主码流录像，网页 / 多画面预览可用子码流。
+5. 支持 ONVIF 的录像机 / 平台可以直接「自动发现」这台设备，无需手动填地址；子码流开启时可在设备 Profile 中选择 `MainProfile` 或 `SubProfile`。
 
 > ⚠️ **默认账号 `admin` / 密码 `admin123`，请在设置页及时修改**（RTSP 与 ONVIF 共用）。
 
@@ -126,18 +129,33 @@ adb install -r WiseEye-v1.2.6.apk
 | 视频码率 | 2 Mbps | H.264 硬编码码率，按网络状况调整 |
 | 推流方式 | 仅 RTSP | 仅 RTSP / 仅 RTMP / RTSP + RTMP；旧版已填 RTMP 地址的用户自动视为双路 |
 | RTSP 端口 | 8554 | 修改后需重新开播 |
+| RTSP 子码流 | 开启 | 第二路低清视频，仅 RTSP / 双路模式生效；使用「RTSP 端口 + 1」，避开 ONVIF 的 8000 端口；修改后需重新开播 |
 | 账号 / 密码 | admin / admin123 | RTSP Digest 与 ONVIF WS-Security 共用 |
 | RTMP 推流地址 | 空 | 选择 RTMP 或双路时必填；支持 rtmp://、rtmps://、带 query/token 的 URL 与 MediaMTX 单段路径 |
+| 本地循环录像 | 关闭 | 随推流录制主码流；文件保存在应用专属目录，约 60 秒一段；修改后需重新开播 |
+| 录像最多保留天数 | 7 天 | 1 / 3 / 7 / 14 / 30 天；超过天数或空间上限任一条件即删除最旧录像 |
+| 录像存储空间上限 | 4 GB | 1 / 2 / 4 / 8 / 16 / 32 GB；容量上限是硬限制（按已完成分段计算） |
 | 推流时保持屏幕常亮 | 开启 | 推流期间保持屏幕不自动熄灭；也可在推流时点主页顶部电源按钮一键熄屏（首次需授予设备管理员权限），熄屏后前台服务继续推流 |
 | 开机自启 | 关闭 | 开机后自动开始推流，应用更新后也会恢复（Android 14+ 改为发通知，点击后恢复推流） |
 | 输出方向 | 横屏 | 可切换竖屏；按提示把手机转成对应方向，横屏为双列设置、竖屏为单列布局，并自动适配安全区 |
+
+> ⚠️ 设置页「高级功能」右侧的叹号图标可查看长时间运行的耗电、发热、电池老化与 Flash 寿命提醒。双码流与本地循环录像会增加 CPU/GPU 占用、发热和闪存写入量，请按需开启、保持手机通风并使用可靠电源。以 2 Mbps 估算，录像约 0.9 GB/小时（不含音频）；请按实际码率设置空间上限。
+
+### 本地录像说明
+
+- 录像与推流共用同一路主编码器输出，不需要额外编码；文件约 60 秒一段，切换分段时等待下一个关键帧。
+- 文件位于应用专属目录 `Android/data/top.ispace.wiseeye/files/Movies/WiseEyeRecordings`（`getExternalFilesDir` 不可用时退回应用内部目录），无需存储权限；卸载应用会一并删除。
+- 每次分段完成时检查保留策略：先删除超过保留天数的文件，再在总大小超过上限时从最旧文件开始删除。磁盘剩余空间低于约 128 MB 时会暂停开新分段，待空间充足后自动恢复。
+- 手机被强制杀掉或突然断电时，正在写入的最后一段可能来不及完成 finalize；关键录像建议接入 NVR 或及时备份。
+- 当前版本只提供本地写入与自动清理，暂不提供应用内回放、相册导出或删除单条录像的界面，后续可按需增加。
 
 ## 🌐 端口与协议
 
 | 服务 | 端口 / 协议 | 说明 |
 | :--- | :--- | :--- |
-| RTSP | `8554/TCP` | 视频 + 音频双轨，RTP over TCP，Digest 鉴权 |
-| ONVIF HTTP | `8000/TCP` | SOAP over HTTP，WS-Security 鉴权 |
+| RTSP 主码流 | `8554/TCP` | 视频 + 音频双轨，RTP over TCP，Digest 鉴权；路径 `/live` |
+| RTSP 子码流 | `端口 + 1 / TCP`（默认 `8555`） | 低清 H.264 + 共享 AAC 音频；路径 `/live_sub`；仅子码流开启且使用 RTSP 模式时监听 |
+| ONVIF HTTP | `8000/TCP` | SOAP over HTTP，WS-Security 鉴权；`GetProfiles` 提供 `MainProfile` / `SubProfile` |
 | WS-Discovery | `3702/UDP` | 组播自动发现（`NetworkVideoTransmitter`） |
 | RTMP | 出站连接 | 可选，推往任意 RTMP 服务器；支持 RTMPS（TLS，默认 443 端口） |
 
