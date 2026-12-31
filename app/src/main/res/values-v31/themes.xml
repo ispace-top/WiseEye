@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.IPCam.Splash" parent="Base.Theme.IPCam.Splash">
+        <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

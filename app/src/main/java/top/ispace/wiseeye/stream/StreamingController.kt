@@ -256,6 +256,9 @@ class StreamingController(private val context: Context) {
     /** 子码流本次是否实际启动成功（编码器 + RTSP 服务端均可用）。 */
     val subStreamActive: Boolean get() = subRtspServer != null
 
+    /** 本地录像本次是否实际启动。 */
+    val recordingActive: Boolean get() = localRecorder?.isActive == true
+
     fun getSubRtspUrl(host: String): String {
         val port = ConfigStore.subRtspPort(context)
         val u = ConfigStore.username(context)

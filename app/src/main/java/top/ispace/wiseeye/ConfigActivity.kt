@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import top.ispace.wiseeye.data.ConfigStore
+import top.ispace.wiseeye.keepalive.ScreenOffHelper
 import top.ispace.wiseeye.util.UiUtil
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
@@ -23,11 +24,13 @@ class ConfigActivity : AppCompatActivity() {
         "1920x1080" to (1920 to 1080)
     )
     private val fpsList = listOf(15, 20, 25, 30)
+    private val orientationOptions = listOf("横屏", "竖屏")
     private val retentionDayOptions = listOf(1, 3, 7, 14, 30)
     private val storageGbOptions = listOf(1, 2, 4, 8, 16, 32)
 
     private lateinit var spResolution: Spinner
     private lateinit var spFps: Spinner
+    private lateinit var spOrientation: Spinner
     private lateinit var etBitrate: EditText
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
@@ -118,6 +121,13 @@ class ConfigActivity : AppCompatActivity() {
             .apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
         spFps.setSelection(fpsList.indexOf(ConfigStore.fps(this)).coerceAtLeast(0))
 
+        // 输出方向：0=横屏，90=竖屏。保存后由主页自动切换布局并重启推流。
+        spOrientation = findViewById(R.id.spOrientation)
+        spOrientation.adapter = ArrayAdapter(
+            this, R.layout.item_spinner_value, orientationOptions
+        ).apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
+        spOrientation.setSelection(if (ConfigStore.rotation(this) == 90) 1 else 0)
+
         // 当前值
         etBitrate.setText(ConfigStore.bitrate(this).toString())
         etUsername.setText(ConfigStore.username(this))
@@ -159,6 +169,7 @@ class ConfigActivity : AppCompatActivity() {
             ConfigStore.setResolution(this, w, h)
             ConfigStore.setFps(this, fpsList[spFps.selectedItemPosition])
             ConfigStore.setBitrate(this, bitrate)
+            ConfigStore.setRotation(this, if (spOrientation.selectedItemPosition == 1) 90 else 0)
             ConfigStore.setRtspPort(this, port)
             ConfigStore.setCredentials(this, username, etPassword.text.toString())
             ConfigStore.setRtmpUrl(this, rtmp)
@@ -175,6 +186,9 @@ class ConfigActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnAbout).setOnClickListener {
             UiUtil.openAbout(this)
+        }
+        findViewById<View>(R.id.btnScreenOff).setOnClickListener {
+            ScreenOffHelper.lockIfStreaming(this)
         }
     }
 

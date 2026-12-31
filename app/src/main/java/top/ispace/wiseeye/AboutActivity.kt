@@ -38,6 +38,9 @@ class AboutActivity : AppCompatActivity() {
         findViewById<View>(R.id.rowSdk).setOnClickListener {
             PrivacyActivity.open(this, PrivacyActivity.PAGE_SDK)
         }
+        findViewById<View>(R.id.rowOpenSource).setOnClickListener {
+            PrivacyActivity.open(this, PrivacyActivity.PAGE_OPENSOURCE)
+        }
     }
 
     private fun openUrl(url: String) {

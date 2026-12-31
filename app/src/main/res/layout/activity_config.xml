@@ -268,6 +268,41 @@
                         android:textColorHint="@color/ios_tertiary_label"
                         android:textSize="17sp" />
                 </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0.5dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/ios_separator" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="12dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="输出方向"
+                        android:textColor="@color/ios_label"
+                        android:textSize="17sp" />
+
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <Spinner
+                        android:id="@+id/spOrientation"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@null"
+                        android:gravity="end"
+                        android:spinnerMode="dropdown" />
+                </LinearLayout>
             </LinearLayout>
 
             <TextView
@@ -517,6 +552,40 @@
                     android:background="@color/ios_separator" />
 
                 <LinearLayout
+                    android:id="@+id/btnScreenOff"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="推流时一键熄屏"
+                        android:textColor="@color/ios_label"
+                        android:textSize="17sp" />
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription=""
+                        android:src="@drawable/ic_screen_off"
+                        app:tint="@color/ios_blue" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0.5dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/ios_separator" />
+
+                <LinearLayout
                     android:id="@+id/btnAbout"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
@@ -549,7 +618,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
                 android:layout_marginTop="7dp"
-                android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。推流时点主页顶部电源按钮可一键熄屏（首次需授予设备管理权限，熄屏后前台服务继续推流）；若个别机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
+                android:text="开机自启：开机或更新后自动恢复推流。Android 14+ 受系统相机后台限制时，会改为通知确认。推流时可在设置页「系统」中点「推流时一键熄屏」（首次需授予设备管理权限，熄屏后前台服务继续推流）；若个别机型锁屏后停流，请开启「推流时保持屏幕常亮」。"
                 android:textColor="@color/ios_secondary_label"
                 android:textSize="13sp" />
 
