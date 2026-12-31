@@ -24,6 +24,10 @@ object ConfigStore {
     private const val KEY_PUSH_MODE = "push_mode"
     private const val KEY_DEVICE_UUID = "device_uuid"
     private const val KEY_PRIVACY_CONSENT_VERSION = "privacy_consent_version"
+    private const val KEY_SUB_STREAM_ENABLED = "sub_stream_enabled"
+    private const val KEY_RECORDING_ENABLED = "recording_enabled"
+    private const val KEY_RECORDING_MAX_DAYS = "recording_max_days"
+    private const val KEY_RECORDING_MAX_MB = "recording_max_mb"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -43,6 +47,7 @@ object ConfigStore {
 
     fun rtspPort(context: Context) = prefs(context).getInt(KEY_RTSP_PORT, 8554)
     fun setRtspPort(context: Context, v: Int) = prefs(context).edit().putInt(KEY_RTSP_PORT, v).apply()
+    fun subRtspPort(context: Context) = top.ispace.wiseeye.util.subRtspPort(rtspPort(context))
 
     fun username(context: Context) = prefs(context).getString(KEY_USERNAME, "admin") ?: "admin"
     fun password(context: Context) = prefs(context).getString(KEY_PASSWORD, "admin123") ?: "admin123"
@@ -79,6 +84,31 @@ object ConfigStore {
 
     fun usesRtsp(mode: Int) = mode != MODE_RTMP
     fun usesRtmp(mode: Int) = mode != MODE_RTSP
+
+    /**
+     * RTSP 子码流（低清第二路，给网页/多画面预览）。默认开启；
+     * 仅在使用 RTSP（仅 RTSP 或 RTSP + RTMP）时生效。
+     */
+    fun subStreamEnabled(context: Context) = prefs(context).getBoolean(KEY_SUB_STREAM_ENABLED, true)
+    fun setSubStreamEnabled(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SUB_STREAM_ENABLED, v).apply()
+
+    /** 本地循环录像：默认关闭，开启后随推流一起录制主码流。 */
+    fun recordingEnabled(context: Context) = prefs(context).getBoolean(KEY_RECORDING_ENABLED, false)
+    fun setRecordingEnabled(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_RECORDING_ENABLED, v).apply()
+
+    /** 录像最多保留天数；与存储上限同时生效，超过任一条件删除最旧文件。 */
+    fun recordingMaxDays(context: Context) =
+        prefs(context).getInt(KEY_RECORDING_MAX_DAYS, 7).coerceAtLeast(1)
+    fun setRecordingMaxDays(context: Context, v: Int) =
+        prefs(context).edit().putInt(KEY_RECORDING_MAX_DAYS, v.coerceAtLeast(1)).apply()
+
+    /** 录像占用空间上限（MB）。 */
+    fun recordingMaxMb(context: Context) =
+        prefs(context).getInt(KEY_RECORDING_MAX_MB, 4096).coerceAtLeast(1)
+    fun setRecordingMaxMb(context: Context, v: Int) =
+        prefs(context).edit().putInt(KEY_RECORDING_MAX_MB, v.coerceAtLeast(1)).apply()
 
     /** 推流时保持屏幕常亮（默认开），避免自动锁屏后部分机型停流；按电源键手动锁屏不受影响。 */
     fun keepScreenOn(context: Context) = prefs(context).getBoolean(KEY_KEEP_SCREEN_ON, true)

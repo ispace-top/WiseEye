@@ -157,6 +157,44 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/rowSubRtspUrl"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_ios_glass_field"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_badge_sub"
+                    android:contentDescription="RTSP 子码流"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="SUB"
+                    android:textColor="@color/ios_white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/tvSubUrl"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="middle"
+                    android:fontFamily="monospace"
+                    android:gravity="center_vertical"
+                    android:singleLine="true"
+                    android:textColor="@color/ios_label"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/rowRtmpUrl"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"

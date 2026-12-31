@@ -121,4 +121,65 @@ class OnvifSchemaShapeTest {
         val wrong = body.replace("PasswordDigest", "PasswordDigest").replace(digest, digest.reversed())
         assertTrue(call(server, "verifyWsSecurity", wrong) == false)
     }
+
+    @Test
+    fun subStreamAddsSubProfileWithItsOwnEncoderAndStreamUri() {
+        val server = OnvifServer(
+            rtspPort = 8554, width = 1920, height = 1080, fps = 25,
+            mainBitrate = 2_000_000,
+            subStreamEnabled = true, subRtspPort = 8555,
+            subWidth = 640, subHeight = 360, subFps = 15, subBitrate = 512_000
+        )
+        val profiles = resp(server, "profilesResponse")
+        assertTrue(profiles.contains("token=\"MainProfile\""))
+        assertTrue(profiles.contains("token=\"SubProfile\""))
+        assertTrue(profiles.contains("<tt:Width>640</tt:Width><tt:Height>360</tt:Height>"))
+        assertTrue(profiles.contains("<tt:FrameRateLimit>15</tt:FrameRateLimit>"))
+        assertTrue(profiles.contains("<tt:BitrateLimit>512000</tt:BitrateLimit>"))
+        assertTrue(profiles.contains("<tt:BitrateLimit>2000000</tt:BitrateLimit>"))
+        // 两个 profile 都保持 ONVIF 规定的元素顺序。
+        val subIndex = profiles.indexOf("token=\"SubProfile\"")
+        assertTrue(subIndex > 0)
+        val subPart = profiles.substring(subIndex)
+        assertTrue(subPart.indexOf("<tt:Name>") < subPart.indexOf("<tt:VideoSourceConfiguration"))
+        assertTrue(subPart.indexOf("<tt:AudioSourceConfiguration") < subPart.indexOf("<tt:VideoEncoderConfiguration"))
+        assertTrue(subPart.indexOf("<tt:VideoEncoderConfiguration") < subPart.indexOf("<tt:AudioEncoderConfiguration"))
+
+        val subUri = call(
+            server, "dispatch",
+            "<trt:GetStreamUri><trt:ProfileToken>SubProfile</trt:ProfileToken></trt:GetStreamUri>"
+        ) as String
+        assertTrue(subUri.contains(":8555/live_sub"))
+        val mainUri = call(
+            server, "dispatch",
+            "<trt:GetStreamUri><trt:ProfileToken>MainProfile</trt:ProfileToken></trt:GetStreamUri>"
+        ) as String
+        assertTrue(mainUri.contains(":8554/live<"))
+
+        val configs = call(server, "dispatch", "<trt:GetVideoEncoderConfigurations/>") as String
+        assertTrue(configs.contains("token=\"SubVideoEncoderToken\""))
+        assertTrue(configs.contains("<tt:BitrateLimit>512000</tt:BitrateLimit>"))
+        val subConfig = call(
+            server, "dispatch",
+            "<trt:GetVideoEncoderConfiguration><trt:ConfigurationToken>SubVideoEncoderToken</trt:ConfigurationToken></trt:GetVideoEncoderConfiguration>"
+        ) as String
+        assertTrue(subConfig.contains("<tt:Width>640</tt:Width><tt:Height>360</tt:Height>"))
+    }
+
+    @Test
+    fun disabledSubStreamIsNotAdvertisedAndSubUriFaults() {
+        val server = OnvifServer(rtspPort = 8554, width = 1280, height = 720, fps = 25)
+        assertFalse(resp(server, "profilesResponse").contains("SubProfile"))
+        assertFalse(resp(server, "videoEncoderConfigurationsResponse").contains("SubVideoEncoderToken"))
+        val subUri = call(
+            server, "dispatch",
+            "<trt:GetStreamUri><trt:ProfileToken>SubProfile</trt:ProfileToken></trt:GetStreamUri>"
+        ) as String
+        assertTrue(subUri.contains("Fault"))
+        val mainUri = call(
+            server, "dispatch",
+            "<trt:GetStreamUri><trt:ProfileToken>MainProfile</trt:ProfileToken></trt:GetStreamUri>"
+        ) as String
+        assertTrue(mainUri.contains(":8554/live<"))
+    }
 }

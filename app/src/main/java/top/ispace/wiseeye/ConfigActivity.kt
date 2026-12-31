@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.view.View
 import android.widget.Spinner
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import top.ispace.wiseeye.data.ConfigStore
@@ -22,6 +23,8 @@ class ConfigActivity : AppCompatActivity() {
         "1920x1080" to (1920 to 1080)
     )
     private val fpsList = listOf(15, 20, 25, 30)
+    private val retentionDayOptions = listOf(1, 3, 7, 14, 30)
+    private val storageGbOptions = listOf(1, 2, 4, 8, 16, 32)
 
     private lateinit var spResolution: Spinner
     private lateinit var spFps: Spinner
@@ -32,6 +35,10 @@ class ConfigActivity : AppCompatActivity() {
     private lateinit var etPort: EditText
     private lateinit var cbAutoStart: SwitchCompat
     private lateinit var cbKeepScreenOn: SwitchCompat
+    private lateinit var cbSubStream: SwitchCompat
+    private lateinit var cbLocalRecording: SwitchCompat
+    private lateinit var spRetentionDays: Spinner
+    private lateinit var spMaxStorage: Spinner
     private lateinit var tgPushMode: MaterialButtonToggleGroup
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +60,42 @@ class ConfigActivity : AppCompatActivity() {
         cbAutoStart.isChecked = ConfigStore.isAutoStart(this)
         cbKeepScreenOn = findViewById(R.id.cbKeepScreenOn)
         cbKeepScreenOn.isChecked = ConfigStore.keepScreenOn(this)
+        cbSubStream = findViewById(R.id.cbSubStream)
+        cbSubStream.isChecked = ConfigStore.subStreamEnabled(this)
+        cbLocalRecording = findViewById(R.id.cbLocalRecording)
+        cbLocalRecording.isChecked = ConfigStore.recordingEnabled(this)
+        spRetentionDays = findViewById(R.id.spRetentionDays)
+        spRetentionDays.adapter = ArrayAdapter(
+            this, R.layout.item_spinner_value, retentionDayOptions.map { "$it 天" }
+        ).apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
+        val savedDays = ConfigStore.recordingMaxDays(this)
+        spRetentionDays.setSelection(
+            retentionDayOptions.indexOf(savedDays).takeIf { it >= 0 }
+                ?: retentionDayOptions.indices.minByOrNull { kotlin.math.abs(retentionDayOptions[it] - savedDays) }
+                ?: 0
+        )
+        spMaxStorage = findViewById(R.id.spMaxStorage)
+        spMaxStorage.adapter = ArrayAdapter(
+            this, R.layout.item_spinner_value, storageGbOptions.map { "$it GB" }
+        ).apply { setDropDownViewResource(R.layout.item_spinner_dropdown) }
+        val savedMb = ConfigStore.recordingMaxMb(this)
+        spMaxStorage.setSelection(
+            storageGbOptions.indexOfFirst { it * 1024 == savedMb }.takeIf { it >= 0 }
+                ?: storageGbOptions.indices.minByOrNull { kotlin.math.abs(storageGbOptions[it] * 1024 - savedMb) }
+                ?: 2
+        )
+
+        fun updateRecordingPolicyEnabled() {
+            val enabled = cbLocalRecording.isChecked
+            spRetentionDays.isEnabled = enabled
+            spMaxStorage.isEnabled = enabled
+            spRetentionDays.alpha = if (enabled) 1f else 0.4f
+            spMaxStorage.alpha = if (enabled) 1f else 0.4f
+        }
+        cbLocalRecording.setOnCheckedChangeListener { _, _ -> updateRecordingPolicyEnabled() }
+        updateRecordingPolicyEnabled()
+
+        findViewById<View>(R.id.btnResourceWarning).setOnClickListener { showResourceWarning() }
         tgPushMode = findViewById(R.id.tgPushMode)
         tgPushMode.check(
             when (ConfigStore.pushMode(this)) {
@@ -122,6 +165,10 @@ class ConfigActivity : AppCompatActivity() {
             ConfigStore.setPushMode(this, mode)
             ConfigStore.setAutoStart(this, cbAutoStart.isChecked)
             ConfigStore.setKeepScreenOn(this, cbKeepScreenOn.isChecked)
+            ConfigStore.setSubStreamEnabled(this, cbSubStream.isChecked)
+            ConfigStore.setRecordingEnabled(this, cbLocalRecording.isChecked)
+            ConfigStore.setRecordingMaxDays(this, retentionDayOptions[spRetentionDays.selectedItemPosition])
+            ConfigStore.setRecordingMaxMb(this, storageGbOptions[spMaxStorage.selectedItemPosition] * 1024)
             Toast.makeText(this, "已保存，重新开播后生效", Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -129,5 +176,20 @@ class ConfigActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnAbout).setOnClickListener {
             UiUtil.openAbout(this)
         }
+    }
+
+    private fun showResourceWarning() {
+        AlertDialog.Builder(this)
+            .setTitle("资源占用与安全提示")
+            .setMessage(
+                "长时间推流与本地录像会持续占用硬件资源，开启前请了解以下风险：\n\n" +
+                    "• 耗电与发热：双码流会同时渲染、编码两路视频，CPU/GPU 占用、耗电和发热都会增加。请保持稳定供电并通风散热，避免放在被褥、密闭盒子或阳光直射处。\n\n" +
+                    "• 电池老化：7×24 小时插电运行会加速电池老化，长期高温有鼓包风险。建议定期检查电池与温度，发现异常立即停用。\n\n" +
+                    "• Flash 寿命：本地循环录像会持续写入手机闪存，产生大量写入并占用存储，长期运行会加速闪存磨损。建议按需开启录像，并合理设置保留天数与存储上限；被删除的录像不可恢复。\n\n" +
+                    "• 运行环境：请确保手机散热良好、使用可靠电源。不建议将本应用作为唯一的重要安防存储，关键录像请做好备份。\n\n" +
+                    "• 设置生效：子码流与录像开关修改后需重新开播生效；录像保存在应用专属目录，卸载应用会清空。"
+            )
+            .setPositiveButton("我知道了", null)
+            .show()
     }
 }

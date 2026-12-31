@@ -11,6 +11,7 @@ import top.ispace.wiseeye.rtmp.RtmpPusher
 import top.ispace.wiseeye.rtmp.isTelegramRtmpUrl
 import top.ispace.wiseeye.rtsp.RtspServer
 import top.ispace.wiseeye.util.NetworkUtil
+import top.ispace.wiseeye.util.planSubStream
 
 /**
  * 流控制中心：编排「相机采集 → 硬编 → RTSP 服务端」全链路。
@@ -23,6 +24,9 @@ class StreamingController(private val context: Context) {
     private var rtspServer: RtspServer? = null
     private var cameraManager: CameraManager? = null
     private var rtmpEncoder: VideoEncoder? = null
+    private var subEncoder: VideoEncoder? = null
+    private var subRtspServer: RtspServer? = null
+    private var localRecorder: LocalRecorder? = null
     private var onvifServer: OnvifServer? = null
     private var wsDiscovery: WsDiscoveryServer? = null
     private var rtmpPusher: RtmpPusher? = null
@@ -50,6 +54,8 @@ class StreamingController(private val context: Context) {
         val useRtsp = ConfigStore.usesRtsp(mode)
         val rtmpUrl = ConfigStore.rtmpUrl(context)
         val useRtmp = ConfigStore.usesRtmp(mode) && rtmpUrl.isNotBlank()
+        val useSubStream = useRtsp && ConfigStore.subStreamEnabled(context)
+        val useRecording = ConfigStore.recordingEnabled(context)
         if (!useRtsp && !useRtmp) {
             onError?.invoke("未配置推流地址，请先在设置中选择推流方式")
             return
@@ -68,11 +74,27 @@ class StreamingController(private val context: Context) {
             rawWidth = width,
             rawHeight = height
         )
-        Log.i(TAG, "video layout: main=${plan.mainWidth}x${plan.mainHeight}${if (plan.mainFit) " fit" else ""}, rtmp=${plan.rtmpWidth}x${plan.rtmpHeight}${if (plan.rtmpFit) " fit" else ""}, separateRtmpEncoder=${plan.separateRtmpEncoder}, telegramPillarbox=${plan.telegramPillarbox}")
+        val subProfile = planSubStream(plan.mainWidth, plan.mainHeight, fps)
+        val subPort = ConfigStore.subRtspPort(context)
+        Log.i(TAG, "video layout: main=${plan.mainWidth}x${plan.mainHeight}${if (plan.mainFit) " fit" else ""}, rtmp=${plan.rtmpWidth}x${plan.rtmpHeight}${if (plan.rtmpFit) " fit" else ""}, separateRtmpEncoder=${plan.separateRtmpEncoder}, telegramPillarbox=${plan.telegramPillarbox}, sub=${if (useSubStream) "${subProfile.width}x${subProfile.height}@${subProfile.fps}/$subPort" else "off"}, recording=$useRecording")
         try {
             val mainVideoMux = StreamSinkMultiplexer()
             val rtmpVideoMux = StreamSinkMultiplexer()
             val audioMux = StreamSinkMultiplexer()
+
+            if (useRecording) {
+                try {
+                    val rec = LocalRecorder(context, plan.mainWidth, plan.mainHeight)
+                    mainVideoMux.addVideo(rec)
+                    audioMux.addAudio(rec)
+                    rec.start()
+                    localRecorder = rec
+                } catch (e: Exception) {
+                    Log.e(TAG, "local recording failed to start, streaming continues", e)
+                    localRecorder = null
+                }
+            }
+
             if (useRtsp) {
                 val server = RtspServer(port, username, password)
                 server.start()
@@ -120,6 +142,34 @@ class StreamingController(private val context: Context) {
                 outputs.add(CameraOutput(rtmpSurface, plan.rtmpWidth, plan.rtmpHeight, plan.rtmpFit))
             }
 
+            // 子码流失败不能影响主码流：单独兜底，且只把实际启动成功的结果交给 ONVIF/主界面。
+            var subStreamActual = false
+            if (useSubStream) {
+                val subEnc = VideoEncoder()
+                var subServer: RtspServer? = null
+                try {
+                    val subMux = StreamSinkMultiplexer()
+                    subEnc.onError = { msg -> Log.w(TAG, "sub stream encoder: $msg") }
+                    val subSurface = subEnc.start(subProfile.width, subProfile.height, subProfile.fps, subProfile.bitrate, subMux)
+                    val server = RtspServer(subPort, username, password)
+                    server.start()
+                    subServer = server
+                    subEncoder = subEnc
+                    subRtspServer = server
+                    subMux.addVideo(server)
+                    audioMux.addAudio(server)
+                    outputs.add(CameraOutput(subSurface, subProfile.width, subProfile.height, false))
+                    subStreamActual = true
+                    Log.i(TAG, "sub stream ready: ${subProfile.width}x${subProfile.height}@${subProfile.fps} bitrate=${subProfile.bitrate} port=$subPort")
+                } catch (e: Exception) {
+                    Log.e(TAG, "sub stream unavailable, main stream keeps running", e)
+                    subEnc.stop()
+                    subServer?.stop()
+                    subEncoder = null
+                    subRtspServer = null
+                }
+            }
+
             val audioEnc = AudioEncoder()
             audioEnc.start(AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_BITRATE, audioMux)
             audioEncoder = audioEnc
@@ -131,7 +181,14 @@ class StreamingController(private val context: Context) {
             if (useRtsp) {
                 val server = OnvifServer(
                     rtspPort = port, width = encW, height = encH, fps = fps,
-                    username = username, password = password, context = context
+                    username = username, password = password, context = context,
+                    mainBitrate = bitrate,
+                    subStreamEnabled = subStreamActual,
+                    subRtspPort = subPort,
+                    subWidth = subProfile.width,
+                    subHeight = subProfile.height,
+                    subFps = subProfile.fps,
+                    subBitrate = subProfile.bitrate
                 )
                 server.start()
                 onvifServer = server
@@ -165,11 +222,14 @@ class StreamingController(private val context: Context) {
         wsDiscovery?.stop()
         onvifServer?.stop()
         cameraManager?.unbind()
+        localRecorder?.stop()
         audioRecorder?.stop()
         audioEncoder?.stop()
         rtmpEncoder?.stop()
+        subEncoder?.stop()
         encoder?.stop()
         rtspServer?.stop()
+        subRtspServer?.stop()
         rtmpPusher = null
         wsDiscovery = null
         onvifServer = null
@@ -177,8 +237,11 @@ class StreamingController(private val context: Context) {
         audioRecorder = null
         audioEncoder = null
         rtmpEncoder = null
+        subEncoder = null
         encoder = null
         rtspServer = null
+        subRtspServer = null
+        localRecorder = null
     }
 
     fun getRtspUrl(host: String): String {
@@ -188,7 +251,17 @@ class StreamingController(private val context: Context) {
         return "rtsp://$u:$p@$host:$port/live"
     }
 
-    fun clientCount(): Int = rtspServer?.clientCount() ?: 0
+    fun clientCount(): Int = (rtspServer?.clientCount() ?: 0) + (subRtspServer?.clientCount() ?: 0)
+
+    /** 子码流本次是否实际启动成功（编码器 + RTSP 服务端均可用）。 */
+    val subStreamActive: Boolean get() = subRtspServer != null
+
+    fun getSubRtspUrl(host: String): String {
+        val port = ConfigStore.subRtspPort(context)
+        val u = ConfigStore.username(context)
+        val p = ConfigStore.password(context)
+        return "rtsp://$u:$p@$host:$port/live_sub"
+    }
 
     fun lastVideoFrameTime(): Long =
         maxOf(encoder?.lastFrameTime ?: 0L, rtmpEncoder?.lastFrameTime ?: 0L)
