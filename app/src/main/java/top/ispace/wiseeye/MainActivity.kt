@@ -29,6 +29,7 @@ import androidx.camera.core.ExperimentalLensFacing
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import top.ispace.wiseeye.data.ConfigStore
+import top.ispace.wiseeye.keepalive.ScreenOffHelper
 import top.ispace.wiseeye.stream.CameraManager
 import top.ispace.wiseeye.stream.PreviewViewProvider
 import top.ispace.wiseeye.stream.StreamService
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggle: ImageButton
     private lateinit var tvToggleLabel: TextView
     private lateinit var btnSettings: ImageButton
+    private lateinit var btnScreenOff: ImageButton
     private lateinit var btnSwitchCamera: ImageButton
     private lateinit var btnRotate: ImageButton
     private lateinit var tvSwitchCameraLabel: TextView
@@ -121,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         btnToggle = findViewById(R.id.btnToggle)
         tvToggleLabel = findViewById(R.id.tvToggleLabel)
         btnSettings = findViewById(R.id.btnSettings)
+        btnScreenOff = findViewById(R.id.btnScreenOff)
         btnSwitchCamera = findViewById(R.id.btnSwitchCamera)
         btnRotate = findViewById(R.id.btnRotate)
         tvSwitchCameraLabel = findViewById(R.id.tvSwitchCameraLabel)
@@ -133,6 +136,7 @@ class MainActivity : AppCompatActivity() {
             if (streaming) stopStreaming() else requestPermissionAndStart()
         }
         btnSettings.setOnClickListener { UiUtil.openSettings(this) }
+        btnScreenOff.setOnClickListener { ScreenOffHelper.lockIfStreaming(this) }
         btnSwitchCamera.setOnClickListener { pickOrSwitchCamera() }
         btnRotate.setOnClickListener { rotateOutput() }
 
@@ -488,6 +492,7 @@ class MainActivity : AppCompatActivity() {
         val cameraAlpha = if (streaming) 1f else 0.45f
         btnSwitchCamera.alpha = cameraAlpha
         tvSwitchCameraLabel.alpha = cameraAlpha
+        btnScreenOff.alpha = if (streaming) 1f else 0.35f
         btnRotate.contentDescription =
             if (rotation == 90) "切换为横屏输出" else "切换为竖屏输出"
 
