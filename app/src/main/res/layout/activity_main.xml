@@ -161,8 +161,7 @@
                     android:layout_height="26dp"
                     android:layout_gravity="center"
                     android:contentDescription="未录像"
-                    android:src="@drawable/ic_recording_off"
-                    app:tint="@color/monitor_text_secondary" />
+                    android:src="@drawable/ic_recording_off" />
             </FrameLayout>
 
             <ImageButton
