@@ -144,23 +144,25 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_monitor_tag"
-                    android:backgroundTint="@color/monitor_tag_idle"
+                    android:backgroundTint="@color/ios_red"
                     android:fontFamily="sans-serif-medium"
                     android:paddingStart="8dp"
                     android:paddingTop="3dp"
                     android:paddingEnd="8dp"
                     android:paddingBottom="3dp"
-                    android:text="REC"
-                    android:textColor="@color/monitor_text_secondary"
-                    android:textSize="11sp" />
+                    android:text="● REC"
+                    android:textColor="@color/ios_white"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
 
                 <ImageView
-                    android:id="@+id/ivRecordingSlash"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription=""
-                    android:scaleType="fitXY"
-                    android:src="@drawable/ic_rec_slash" />
+                    android:id="@+id/ivRecordingOff"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="未录像"
+                    android:src="@drawable/ic_recording_off"
+                    app:tint="@color/monitor_text_secondary" />
             </FrameLayout>
 
             <ImageButton

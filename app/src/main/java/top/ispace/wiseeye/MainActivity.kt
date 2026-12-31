@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStreamInfo: TextView
     private lateinit var tvAddressPreview: TextView
     private lateinit var tvRecording: TextView
-    private lateinit var ivRecordingSlash: ImageView
+    private lateinit var ivRecordingOff: ImageView
     private lateinit var tvClockTime: TextView
     private lateinit var tvClockDate: TextView
     private lateinit var btnToggle: ImageButton
@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity() {
         tvStreamInfo = findViewById(R.id.tvStreamInfo)
         tvAddressPreview = findViewById(R.id.tvAddressPreview)
         tvRecording = findViewById(R.id.tvRecording)
-        ivRecordingSlash = findViewById(R.id.ivRecordingSlash)
+        ivRecordingOff = findViewById(R.id.ivRecordingOff)
         tvClockTime = findViewById(R.id.tvClockTime)
         tvClockDate = findViewById(R.id.tvClockDate)
         btnToggle = findViewById(R.id.btnToggle)
@@ -407,11 +407,12 @@ class MainActivity : AppCompatActivity() {
     /** 录制中：闪烁的红色 REC；未录制：带斜线的 REC。 */
     private fun updateRecordingBadge(active: Boolean) {
         if (active) {
+            tvRecording.visibility = View.VISIBLE
+            ivRecordingOff.visibility = View.GONE
             tvRecording.text = "● REC"
             tvRecording.contentDescription = "正在录像"
             tvRecording.setTextColor(ContextCompat.getColor(this, R.color.ios_white))
             tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
-            ivRecordingSlash.visibility = View.GONE
             if (recordingPulse == null) {
                 recordingPulse = ObjectAnimator.ofFloat(tvRecording, View.ALPHA, 1f, 0.35f).apply {
                     duration = 650L
@@ -422,11 +423,8 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             stopRecordingPulse()
-            tvRecording.text = "REC"
-            tvRecording.contentDescription = "未录像"
-            tvRecording.setTextColor(ContextCompat.getColor(this, R.color.monitor_text_secondary))
-            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.monitor_tag_idle))
-            ivRecordingSlash.visibility = View.VISIBLE
+            tvRecording.visibility = View.GONE
+            ivRecordingOff.visibility = View.VISIBLE
         }
     }
 
