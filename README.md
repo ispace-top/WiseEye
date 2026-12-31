@@ -33,14 +33,14 @@
 ## 🎬 演示
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="WiseEye 演示：旧手机开始推流并生成 RTSP 地址" width="820">
+  <img src="docs/media/demo.gif" alt="WiseEye 演示：开始推流、查看连接信息与设置" width="820">
 </p>
 
 <p align="center">
-  <a href="https://github.com/ispace-top/WiseEye/blob/main/docs/media/demo.mp4">查看完整演示视频（约 42 秒，MP4）</a> · 录制于 Android 16 模拟器（虚拟摄像头；演示为旧版界面，当前界面见下方预览）
+  <a href="https://github.com/ispace-top/WiseEye/blob/main/docs/media/demo.mp4">查看完整演示视频（约 22 秒，MP4）</a> · 录制于 Android 16 模拟器（使用虚拟摄像头，画面为虚拟场景）
 </p>
 
-演示内容：开始推流 → 实时预览与 RTSP 地址 → 视频参数 / RTMP / 开机自启设置 → 三步上手。
+演示内容：开始推流 → 虚拟摄像头预览与首条推流地址 → 连接信息（主码流 / 子码流）→ 设置页（推流方式、视频参数与输出方向）。
 
 ---
 
