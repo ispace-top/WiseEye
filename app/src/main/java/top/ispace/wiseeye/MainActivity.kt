@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvToggleLabel: TextView
     private lateinit var btnSettings: ImageButton
     private lateinit var btnSwitchCamera: ImageButton
+    private lateinit var btnRotate: ImageButton
     private lateinit var tvSwitchCameraLabel: TextView
 
     private var streaming = false
@@ -115,6 +116,7 @@ class MainActivity : AppCompatActivity() {
         tvToggleLabel = findViewById(R.id.tvToggleLabel)
         btnSettings = findViewById(R.id.btnSettings)
         btnSwitchCamera = findViewById(R.id.btnSwitchCamera)
+        btnRotate = findViewById(R.id.btnRotate)
         tvSwitchCameraLabel = findViewById(R.id.tvSwitchCameraLabel)
 
         // 将 PreviewView 的 SurfaceProvider 交给服务端 CameraManager，用于本地预览
@@ -126,6 +128,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnSettings.setOnClickListener { UiUtil.openSettings(this) }
         btnSwitchCamera.setOnClickListener { pickOrSwitchCamera() }
+        btnRotate.setOnClickListener { rotateOutput() }
 
         updateClock()
         updateUi()
@@ -277,6 +280,22 @@ class MainActivity : AppCompatActivity() {
         streaming = false
         handler.removeCallbacks(uiRefresh)
         updateUi()
+    }
+
+    /** 首页旋转按钮：与切换镜头同级；立即切换输出方向，推流中则按新方向重启。 */
+    private fun rotateOutput() {
+        val newRotation = if (ConfigStore.rotation(this) == 90) 0 else 90
+        ConfigStore.setRotation(this, newRotation)
+        appliedRotation = newRotation
+        UiUtil.applyOrientation(this)
+        if (streaming) {
+            startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_RESTART })
+        }
+        Toast.makeText(
+            this,
+            if (newRotation == 90) "已切换为竖屏输出" else "已切换为横屏输出",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** 状态/格式/分辨率信息卡：点击弹窗显示主码流、子码流与 RTMP 地址。 */
@@ -433,6 +452,8 @@ class MainActivity : AppCompatActivity() {
         val cameraAlpha = if (streaming) 1f else 0.45f
         btnSwitchCamera.alpha = cameraAlpha
         tvSwitchCameraLabel.alpha = cameraAlpha
+        btnRotate.contentDescription =
+            if (rotation == 90) "切换为横屏输出" else "切换为竖屏输出"
 
         if (streaming && ConfigStore.keepScreenOn(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
