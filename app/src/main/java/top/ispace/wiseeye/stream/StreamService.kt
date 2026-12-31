@@ -62,6 +62,8 @@ class StreamService : LifecycleService() {
             ACTION_STOP -> {
                 shouldStream = false
                 handler.removeCallbacks(retryRunnable)
+                subStreamActive = false
+                recordingActive = false
                 stopSelf()
             }
             ACTION_SWITCH_CAMERA -> {

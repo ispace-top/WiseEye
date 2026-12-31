@@ -1,6 +1,8 @@
 package top.ispace.wiseeye
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -15,6 +17,7 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,8 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvFormat: TextView
     private lateinit var tvStreamInfo: TextView
-    private lateinit var tvAddressHint: TextView
+    private lateinit var tvAddressPreview: TextView
     private lateinit var tvRecording: TextView
+    private lateinit var ivRecordingSlash: ImageView
     private lateinit var tvClockTime: TextView
     private lateinit var tvClockDate: TextView
     private lateinit var btnToggle: ImageButton
@@ -58,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingAutoStart = false
     private var appliedRotation = 0
     private var privacyDialog: AlertDialog? = null
+    private var recordingPulse: ObjectAnimator? = null
 
     /** 最近一次刷新的可用连接地址；连接信息弹窗与“复制全部”共用。 */
     private var currentMainUrl = ""
@@ -108,8 +113,9 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvFormat = findViewById(R.id.tvFormat)
         tvStreamInfo = findViewById(R.id.tvStreamInfo)
-        tvAddressHint = findViewById(R.id.tvAddressHint)
+        tvAddressPreview = findViewById(R.id.tvAddressPreview)
         tvRecording = findViewById(R.id.tvRecording)
+        ivRecordingSlash = findViewById(R.id.ivRecordingSlash)
         tvClockTime = findViewById(R.id.tvClockTime)
         tvClockDate = findViewById(R.id.tvClockDate)
         btnToggle = findViewById(R.id.btnToggle)
@@ -193,6 +199,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(uiRefresh)
         handler.removeCallbacks(clockTick)
+        stopRecordingPulse()
         // 熄屏/后台时移除显示预览，仅保留编码器推流，避免相机帧率下降
         PreviewViewProvider.surfaceProvider = null
         if (streaming) {
@@ -205,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(uiRefresh)
         handler.removeCallbacks(clockTick)
         handler.removeCallbacksAndMessages(null)
+        stopRecordingPulse()
         super.onDestroy()
     }
 
@@ -390,6 +398,38 @@ class MainActivity : AppCompatActivity() {
         tvClockDate.text = dateFormat.format(now)
     }
 
+    private fun stopRecordingPulse() {
+        recordingPulse?.cancel()
+        recordingPulse = null
+        tvRecording.alpha = 1f
+    }
+
+    /** 录制中：闪烁的红色 REC；未录制：带斜线的 REC。 */
+    private fun updateRecordingBadge(active: Boolean) {
+        if (active) {
+            tvRecording.text = "● REC"
+            tvRecording.contentDescription = "正在录像"
+            tvRecording.setTextColor(ContextCompat.getColor(this, R.color.ios_white))
+            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
+            ivRecordingSlash.visibility = View.GONE
+            if (recordingPulse == null) {
+                recordingPulse = ObjectAnimator.ofFloat(tvRecording, View.ALPHA, 1f, 0.35f).apply {
+                    duration = 650L
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    start()
+                }
+            }
+        } else {
+            stopRecordingPulse()
+            tvRecording.text = "REC"
+            tvRecording.contentDescription = "未录像"
+            tvRecording.setTextColor(ContextCompat.getColor(this, R.color.monitor_text_secondary))
+            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.monitor_tag_idle))
+            ivRecordingSlash.visibility = View.VISIBLE
+        }
+    }
+
     private fun updateUi() {
         val mode = ConfigStore.pushMode(this)
         val showRtsp = ConfigStore.usesRtsp(mode)
@@ -427,16 +467,14 @@ class MainActivity : AppCompatActivity() {
         val displayH = if (rotation == 90) rawW else rawH
         tvStreamInfo.text = "主码流 ${displayW}×${displayH} · ${ConfigStore.fps(this)}fps"
 
-        val hasAnyUrl = currentMainUrl.isNotEmpty() || currentSubUrl.isNotEmpty() || currentRtmpUrl.isNotEmpty()
-        tvAddressHint.text = if (hasAnyUrl) "点击查看连接地址" else "开始推流后显示连接地址"
+        val firstUrl = listOf(currentMainUrl, currentSubUrl, currentRtmpUrl).firstOrNull { it.isNotEmpty() }
+        tvAddressPreview.text = firstUrl ?: if (streaming) "暂无可用地址" else "开始推流后显示地址"
+        tvAddressPreview.setTextColor(
+            ContextCompat.getColor(this, if (firstUrl != null) R.color.ios_white else R.color.monitor_text_secondary)
+        )
 
-        if (StreamService.recordingActive) {
-            tvRecording.text = "● REC"
-            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
-        } else {
-            tvRecording.text = if (ConfigStore.recordingEnabled(this)) "未录像" else "录像关闭"
-            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.monitor_tag_idle))
-        }
+        // 停止推流后服务会异步销毁，界面应立即回到“带斜线的 REC”，不再等待服务回调。
+        updateRecordingBadge(streaming && StreamService.recordingActive)
 
         if (streaming) {
             btnToggle.setImageResource(R.drawable.ic_stop)
