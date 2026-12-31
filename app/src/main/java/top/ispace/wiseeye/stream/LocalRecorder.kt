@@ -40,6 +40,9 @@ class LocalRecorder(
 
     @Volatile
     private var running = false
+
+    /** 是否正在接收帧并写入分段（用于首页录像状态标签）。 */
+    val isActive: Boolean get() = running
     private var worker: Thread? = null
     private val queue = ArrayBlockingQueue<Event>(QUEUE_CAPACITY)
     private val dropped = AtomicLong()

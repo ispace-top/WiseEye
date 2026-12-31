@@ -15,4 +15,9 @@
     <color name="badge_rtsp">#0066CC</color>
     <color name="badge_rtmp">#7B4DFF</color>
     <color name="badge_sub">#00859B</color>
+    <color name="splash_bg">#06102C</color>
+    <color name="monitor_tag_idle">#66000000</color>
+    <color name="monitor_text_secondary">#CCFFFFFF</color>
+    <color name="monitor_text_tertiary">#99FFFFFF</color>
+    <color name="monitor_mode_both">#2F54EB</color>
 </resources>

@@ -11,7 +11,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import top.ispace.wiseeye.util.UiUtil
 
-/** 离线展示应用内的隐私政策 / 第三方 SDK 清单。 */
+/** 离线展示应用内的隐私政策 / 第三方 SDK 清单 / 开源代码说明。 */
 class PrivacyActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,7 +26,7 @@ class PrivacyActivity : AppCompatActivity() {
         val requestedPage = intent.getStringExtra(EXTRA_PAGE) ?: PAGE_PRIVACY
         val page = if (requestedPage in ALLOWED_PAGES) requestedPage else PAGE_PRIVACY
         val title = findViewById<TextView>(R.id.tvTitle)
-        title.text = if (page == PAGE_SDK) "第三方 SDK 清单" else "隐私政策"
+        title.text = titleFor(page)
 
         val webView = findViewById<WebView>(R.id.webView)
         webView.settings.javaScriptEnabled = false
@@ -44,10 +44,16 @@ class PrivacyActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                title.text = if (url?.endsWith(PAGE_SDK) == true) "第三方 SDK 清单" else "隐私政策"
+                title.text = titleFor(url ?: page)
             }
         }
         webView.loadUrl("file:///android_asset/$page")
+    }
+
+    private fun titleFor(url: String): String = when {
+        url.endsWith(PAGE_SDK) -> "第三方 SDK 清单"
+        url.endsWith(PAGE_OPENSOURCE) -> "开源代码说明"
+        else -> "隐私政策"
     }
 
     private fun handleUrl(url: String?): Boolean {
@@ -64,7 +70,8 @@ class PrivacyActivity : AppCompatActivity() {
         const val EXTRA_PAGE = "page"
         const val PAGE_PRIVACY = "privacy.html"
         const val PAGE_SDK = "sdk_list.html"
-        private val ALLOWED_PAGES = setOf(PAGE_PRIVACY, PAGE_SDK)
+        const val PAGE_OPENSOURCE = "opensource.html"
+        private val ALLOWED_PAGES = setOf(PAGE_PRIVACY, PAGE_SDK, PAGE_OPENSOURCE)
 
         fun open(activity: AppCompatActivity, page: String = PAGE_PRIVACY) {
             activity.startActivity(Intent(activity, PrivacyActivity::class.java).putExtra(EXTRA_PAGE, page))

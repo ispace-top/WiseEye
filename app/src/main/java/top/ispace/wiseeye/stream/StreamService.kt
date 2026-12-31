@@ -123,6 +123,7 @@ class StreamService : LifecycleService() {
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
         subStreamActive = controller.subStreamActive
+        recordingActive = controller.recordingActive
         handler.removeCallbacks(watchdog)
         handler.postDelayed(watchdog, WATCHDOG_INTERVAL)
         Log.i(TAG, "streaming started")
@@ -135,6 +136,7 @@ class StreamService : LifecycleService() {
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
         subStreamActive = controller.subStreamActive
+        recordingActive = controller.recordingActive
         Log.i(TAG, "streaming restarted")
     }
 
@@ -162,6 +164,7 @@ class StreamService : LifecycleService() {
         streamStartedAt = System.currentTimeMillis()
         controller.start(this)
         subStreamActive = controller.subStreamActive
+        recordingActive = controller.recordingActive
         Log.i(TAG, "streaming retry #$retryAttempt")
     }
 
@@ -186,6 +189,7 @@ class StreamService : LifecycleService() {
                     streamStartedAt = System.currentTimeMillis()
                     controller.start(this@StreamService)
                     subStreamActive = controller.subStreamActive
+                    recordingActive = controller.recordingActive
                 } else if (last > 0) {
                     retryAttempt = 0
                 }
@@ -201,6 +205,7 @@ class StreamService : LifecycleService() {
         isRunning = false
         controller.stop()
         subStreamActive = false
+        recordingActive = false
         cameraFacings = emptyList()
         currentCameraFacing = -1
         lockManager.release()
@@ -269,6 +274,9 @@ class StreamService : LifecycleService() {
         @Volatile var currentCameraFacing: Int = -1
         /** 当前推流会话里子码流是否实际可用（编码器 + 第二 RTSP 服务启动成功）。 */
         @Volatile var subStreamActive: Boolean = false
+            private set
+        /** 当前推流会话里本地录像是否实际启动。 */
+        @Volatile var recordingActive: Boolean = false
             private set
         private const val WATCHDOG_STALL_MS = 15_000L
         private const val RETRY_BASE_MS = 3_000L

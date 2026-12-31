@@ -1,15 +1,13 @@
 package top.ispace.wiseeye
 
 import android.Manifest
-import android.app.admin.DevicePolicyManager
 import android.content.ClipData
-import android.content.ComponentName
-import android.content.Context
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,7 +15,6 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,39 +26,48 @@ import androidx.camera.core.ExperimentalLensFacing
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import top.ispace.wiseeye.data.ConfigStore
-import top.ispace.wiseeye.keepalive.WiseEyeDeviceAdmin
 import top.ispace.wiseeye.stream.CameraManager
 import top.ispace.wiseeye.stream.PreviewViewProvider
 import top.ispace.wiseeye.stream.StreamService
 import top.ispace.wiseeye.util.NetworkUtil
 import top.ispace.wiseeye.util.UiUtil
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(markerClass = [ExperimentalLensFacing::class])
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
+    private lateinit var infoPanel: View
     private lateinit var tvStatus: TextView
-    private lateinit var tvPlaceholder: TextView
-    private lateinit var tvUrl: TextView
-    private lateinit var tvRtmpUrl: TextView
-    private lateinit var tvSubUrl: TextView
-    private lateinit var rowRtspUrl: LinearLayout
-    private lateinit var rowRtmpUrl: LinearLayout
-    private lateinit var rowSubRtspUrl: LinearLayout
-    private lateinit var tvCopy: TextView
+    private lateinit var tvFormat: TextView
+    private lateinit var tvStreamInfo: TextView
+    private lateinit var tvAddressHint: TextView
+    private lateinit var tvRecording: TextView
+    private lateinit var tvClockTime: TextView
+    private lateinit var tvClockDate: TextView
     private lateinit var btnToggle: ImageButton
+    private lateinit var tvToggleLabel: TextView
     private lateinit var btnSettings: ImageButton
-    private lateinit var btnAbout: ImageButton
     private lateinit var btnSwitchCamera: ImageButton
-    private lateinit var btnRotate: ImageButton
-    private lateinit var btnScreenOff: ImageButton
+    private lateinit var tvSwitchCameraLabel: TextView
 
     private var streaming = false
     private var pendingAutoStart = false
-    private var copyText = ""
+    private var appliedRotation = 0
     private var privacyDialog: AlertDialog? = null
+
+    /** 最近一次刷新的可用连接地址；连接信息弹窗与“复制全部”共用。 */
+    private var currentMainUrl = ""
+    private var currentSubUrl = ""
+    private var currentRtmpUrl = ""
+
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private val handler = Handler(Looper.getMainLooper())
-    /** 推流启动后服务是异步的，定期刷新以显示实际可用的子码流地址（启动失败则不显示）。 */
+
+    /** 服务异步启动/停止，定时刷新才能拿到真实的子码流与录像状态。 */
     private val uiRefresh = object : Runnable {
         override fun run() {
             updateUi()
@@ -69,11 +75,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val clockTick = object : Runnable {
+        override fun run() {
+            updateClock()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             val cam = grants[Manifest.permission.CAMERA] == true
             val mic = grants[Manifest.permission.RECORD_AUDIO] == true
-            if (cam && mic) startStreaming() else tvStatus.text = "需要相机和麦克风权限"
+            if (cam && mic) {
+                startStreaming()
+            } else {
+                Toast.makeText(this, "需要相机和麦克风权限", Toast.LENGTH_LONG).show()
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,56 +98,36 @@ class MainActivity : AppCompatActivity() {
         pendingAutoStart = intent.getBooleanExtra(EXTRA_AUTO_START, false)
         UiUtil.enableImmersive(this)
         UiUtil.applyOrientation(this)
+        appliedRotation = ConfigStore.rotation(this)
         setContentView(R.layout.activity_main)
         UiUtil.applyContentInsets(findViewById(R.id.root))
 
         previewView = findViewById(R.id.previewView)
+        infoPanel = findViewById(R.id.infoPanel)
         tvStatus = findViewById(R.id.tvStatus)
-        tvPlaceholder = findViewById(R.id.tvPlaceholder)
-        tvUrl = findViewById(R.id.tvUrl)
-        tvRtmpUrl = findViewById(R.id.tvRtmpUrl)
-        tvSubUrl = findViewById(R.id.tvSubUrl)
-        rowRtspUrl = findViewById(R.id.rowRtspUrl)
-        rowRtmpUrl = findViewById(R.id.rowRtmpUrl)
-        rowSubRtspUrl = findViewById(R.id.rowSubRtspUrl)
-        tvCopy = findViewById(R.id.tvCopy)
+        tvFormat = findViewById(R.id.tvFormat)
+        tvStreamInfo = findViewById(R.id.tvStreamInfo)
+        tvAddressHint = findViewById(R.id.tvAddressHint)
+        tvRecording = findViewById(R.id.tvRecording)
+        tvClockTime = findViewById(R.id.tvClockTime)
+        tvClockDate = findViewById(R.id.tvClockDate)
         btnToggle = findViewById(R.id.btnToggle)
+        tvToggleLabel = findViewById(R.id.tvToggleLabel)
         btnSettings = findViewById(R.id.btnSettings)
-        btnAbout = findViewById(R.id.btnAbout)
-        btnScreenOff = findViewById(R.id.btnScreenOff)
         btnSwitchCamera = findViewById(R.id.btnSwitchCamera)
-        btnRotate = findViewById(R.id.btnRotate)
+        tvSwitchCameraLabel = findViewById(R.id.tvSwitchCameraLabel)
 
         // 将 PreviewView 的 SurfaceProvider 交给服务端 CameraManager，用于本地预览
         PreviewViewProvider.surfaceProvider = previewView.surfaceProvider
 
+        infoPanel.setOnClickListener { showConnectionDialog() }
         btnToggle.setOnClickListener {
             if (streaming) stopStreaming() else requestPermissionAndStart()
         }
         btnSettings.setOnClickListener { UiUtil.openSettings(this) }
-        btnAbout.setOnClickListener { UiUtil.openAbout(this) }
-        btnScreenOff.setOnClickListener { lockScreenForStreaming() }
-        rowRtspUrl.setOnClickListener { copyUrl() }
-        rowRtmpUrl.setOnClickListener { copyUrl() }
-        rowSubRtspUrl.setOnClickListener { copyUrl() }
-        tvUrl.setOnClickListener { copyUrl() }
-        tvRtmpUrl.setOnClickListener { copyUrl() }
-        tvSubUrl.setOnClickListener { copyUrl() }
-        tvCopy.setOnClickListener { copyUrl() }
-
         btnSwitchCamera.setOnClickListener { pickOrSwitchCamera() }
 
-        btnRotate.setOnClickListener {
-            val cur = ConfigStore.rotation(this)
-            val newRot = if (cur == 90) 0 else 90
-            ConfigStore.setRotation(this, newRot)
-            UiUtil.applyOrientation(this)
-            if (streaming) {
-                startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_RESTART })
-            }
-            Toast.makeText(this, if (newRot == 90) "已切换为竖屏输出" else "已切换为横屏输出", Toast.LENGTH_SHORT).show()
-        }
-
+        updateClock()
         updateUi()
     }
 
@@ -163,12 +160,24 @@ class MainActivity : AppCompatActivity() {
             updateUi()
             return
         }
+        val rotation = ConfigStore.rotation(this)
+        if (rotation != appliedRotation) {
+            // 在设置页修改了输出方向：切到对应布局，并让正在运行的推流立即按新方向重启。
+            appliedRotation = rotation
+            UiUtil.applyOrientation(this)
+            if (streaming) {
+                startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_RESTART })
+            }
+        }
         PreviewViewProvider.surfaceProvider = previewView.surfaceProvider
         if (streaming) {
             // 重新绑定相机，恢复本地预览
             startService(Intent(this, StreamService::class.java).apply { action = StreamService.ACTION_REFRESH_PREVIEW })
         }
+        updateClock()
         updateUi()
+        handler.removeCallbacks(clockTick)
+        handler.post(clockTick)
         handler.removeCallbacks(uiRefresh)
         if (streaming) handler.postDelayed(uiRefresh, 1_000L)
         if (pendingAutoStart) {
@@ -180,6 +189,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(uiRefresh)
+        handler.removeCallbacks(clockTick)
         // 熄屏/后台时移除显示预览，仅保留编码器推流，避免相机帧率下降
         PreviewViewProvider.surfaceProvider = null
         if (streaming) {
@@ -190,6 +200,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         PreviewViewProvider.surfaceProvider = null
         handler.removeCallbacks(uiRefresh)
+        handler.removeCallbacks(clockTick)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -268,44 +279,53 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
-    /** 推流时通过设备管理员权限一键熄屏；前台服务/三锁/看门狗不受影响。 */
-    private fun lockScreenForStreaming() {
-        if (!streaming) {
-            Toast.makeText(this, "请先开始推流，再使用熄屏推流", Toast.LENGTH_SHORT).show()
-            return
+    /** 状态/格式/分辨率信息卡：点击弹窗显示主码流、子码流与 RTMP 地址。 */
+    private fun showConnectionDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_connection_info, null)
+        val main = currentMainUrl
+        val sub = currentSubUrl
+        val rtmp = currentRtmpUrl
+
+        val sectionMain = view.findViewById<View>(R.id.sectionMain)
+        val sectionSub = view.findViewById<View>(R.id.sectionSub)
+        val sectionRtmp = view.findViewById<View>(R.id.sectionRtmp)
+        val empty = view.findViewById<View>(R.id.tvDialogEmpty)
+
+        sectionMain.visibility = if (main.isEmpty()) View.GONE else View.VISIBLE
+        sectionSub.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        sectionRtmp.visibility = if (rtmp.isEmpty()) View.GONE else View.VISIBLE
+        if (main.isNotEmpty()) {
+            view.findViewById<TextView>(R.id.tvDialogMainUrl).text = main
+            view.findViewById<View>(R.id.tvCopyMain).setOnClickListener { copyToClipboard(main, "主码流地址") }
         }
-        val admin = ComponentName(this, WiseEyeDeviceAdmin::class.java)
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        if (!dpm.isAdminActive(admin)) {
-            Toast.makeText(this, "首次使用请在系统页面启用「设备管理员」权限（仅用于熄屏）", Toast.LENGTH_LONG).show()
-            try {
-                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
-                    putExtra(
-                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "慧眼仅用此权限在推流时一键熄屏；熄屏后前台推流服务会继续运行。可随时在系统设置中撤销。"
-                    )
-                })
-            } catch (e: Exception) {
-                Toast.makeText(this, "无法打开设备管理员页面：${e.message}", Toast.LENGTH_LONG).show()
+        if (sub.isNotEmpty()) {
+            view.findViewById<TextView>(R.id.tvDialogSubUrl).text = sub
+            view.findViewById<View>(R.id.tvCopySub).setOnClickListener { copyToClipboard(sub, "子码流地址") }
+        }
+        if (rtmp.isNotEmpty()) {
+            view.findViewById<TextView>(R.id.tvDialogRtmpUrl).text = rtmp
+            view.findViewById<View>(R.id.tvCopyRtmp).setOnClickListener { copyToClipboard(rtmp, "RTMP 地址") }
+        }
+        val all = listOf(main, sub, rtmp).filter { it.isNotEmpty() }
+        empty.visibility = if (all.isEmpty()) View.VISIBLE else View.GONE
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("连接信息")
+            .setView(view)
+            .setNegativeButton("关闭", null)
+        if (all.isNotEmpty()) {
+            builder.setPositiveButton("复制全部") { _, _ ->
+                copyToClipboard(all.joinToString("\n"), "全部连接地址")
             }
-            return
         }
-        try {
-            // FLAG_KEEP_SCREEN_ON 会让 lockNow() 之后屏幕立刻又亮回来，锁屏前必须先清掉。
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            dpm.lockNow()
-        } catch (e: Exception) {
-            updateUi()
-            Toast.makeText(this, "熄屏失败：${e.message}", Toast.LENGTH_LONG).show()
-        }
+        builder.show()
     }
 
-    private fun copyUrl() {
-        if (copyText.isEmpty()) return
+    private fun copyToClipboard(text: String, label: String) {
+        if (text.isEmpty()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("WiseEye 推流地址", copyText))
-        Toast.makeText(this, "推流地址已复制", Toast.LENGTH_SHORT).show()
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "${label}已复制", Toast.LENGTH_SHORT).show()
     }
 
     /** 只有两种摄像头时直接切换；超过两种（例如带 USB 外置）时弹出选择列表。 */
@@ -345,68 +365,75 @@ class MainActivity : AppCompatActivity() {
         else -> "摄像头"
     }
 
+    private fun updateClock() {
+        val now = Date()
+        tvClockTime.text = timeFormat.format(now)
+        tvClockDate.text = dateFormat.format(now)
+    }
+
     private fun updateUi() {
-        val portrait = ConfigStore.rotation(this) == 90
-        btnRotate.contentDescription = if (portrait) "转为横屏" else "转为竖屏"
         val mode = ConfigStore.pushMode(this)
         val showRtsp = ConfigStore.usesRtsp(mode)
         val rtmpUrl = ConfigStore.rtmpUrl(this)
         val showRtmp = ConfigStore.usesRtmp(mode) && rtmpUrl.isNotBlank()
+
+        val ip = if (streaming) NetworkUtil.getLocalIpv4Address(this) ?: "0.0.0.0" else ""
+        val u = ConfigStore.username(this)
+        val p = ConfigStore.password(this)
+        currentMainUrl = if (streaming && showRtsp) "rtsp://$u:$p@$ip:${ConfigStore.rtspPort(this)}/live" else ""
+        // 只有本次会话实际启动成功（编码器 + 第二 RTSP 服务）才提供子码流地址。
+        currentSubUrl = if (streaming && showRtsp && StreamService.subStreamActive) {
+            "rtsp://$u:$p@$ip:${ConfigStore.subRtspPort(this)}/live_sub"
+        } else {
+            ""
+        }
+        currentRtmpUrl = if (streaming && showRtmp) rtmpUrl else ""
+
+        tvStatus.text = if (streaming) "● 推流中" else "● 已停止"
+        tvStatus.setTextColor(ContextCompat.getColor(this, if (streaming) R.color.ios_green else R.color.ios_white))
+
+        val (modeText, modeColor) = when {
+            showRtsp && showRtmp -> "RTSP + RTMP" to R.color.monitor_mode_both
+            showRtmp -> "RTMP" to R.color.badge_rtmp
+            showRtsp -> "RTSP" to R.color.ios_blue
+            else -> "未配置" to R.color.monitor_tag_idle
+        }
+        tvFormat.text = modeText
+        tvFormat.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, modeColor))
+
+        val rotation = ConfigStore.rotation(this)
+        val rawW = ConfigStore.width(this)
+        val rawH = ConfigStore.height(this)
+        val displayW = if (rotation == 90) rawH else rawW
+        val displayH = if (rotation == 90) rawW else rawH
+        tvStreamInfo.text = "主码流 ${displayW}×${displayH} · ${ConfigStore.fps(this)}fps"
+
+        val hasAnyUrl = currentMainUrl.isNotEmpty() || currentSubUrl.isNotEmpty() || currentRtmpUrl.isNotEmpty()
+        tvAddressHint.text = if (hasAnyUrl) "点击查看连接地址" else "开始推流后显示连接地址"
+
+        if (StreamService.recordingActive) {
+            tvRecording.text = "● REC"
+            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
+        } else {
+            tvRecording.text = if (ConfigStore.recordingEnabled(this)) "未录像" else "录像关闭"
+            tvRecording.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.monitor_tag_idle))
+        }
+
         if (streaming) {
-            val ip = NetworkUtil.getLocalIpv4Address(this) ?: "0.0.0.0"
-            val port = ConfigStore.rtspPort(this)
-            val u = ConfigStore.username(this)
-            val p = ConfigStore.password(this)
-            val rtsp = "rtsp://$u:$p@$ip:$port/live"
-            // 只有本次会话实际启动成功（编码器 + 第二 RTSP 服务）才显示子码流地址。
-            val subRtsp = if (showRtsp && StreamService.subStreamActive) {
-                "rtsp://$u:$p@$ip:${ConfigStore.subRtspPort(this)}/live_sub"
-            } else {
-                null
-            }
-            val copies = mutableListOf<String>()
-            if (showRtsp) copies.add(rtsp)
-            if (subRtsp != null) copies.add(subRtsp)
-            if (showRtmp) copies.add(rtmpUrl)
-            tvStatus.text = "● 推流中"
-            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_green))
-            if (showRtsp) tvUrl.text = rtsp
-            if (subRtsp != null) tvSubUrl.text = subRtsp
-            if (showRtmp) tvRtmpUrl.text = rtmpUrl
-            rowRtspUrl.visibility = if (showRtsp) View.VISIBLE else View.GONE
-            rowSubRtspUrl.visibility = if (subRtsp != null) View.VISIBLE else View.GONE
-            rowRtmpUrl.visibility = if (showRtmp) View.VISIBLE else View.GONE
-            if (!showRtsp && !showRtmp) {
-                tvPlaceholder.text = "推流地址配置不完整"
-                tvPlaceholder.visibility = View.VISIBLE
-            } else {
-                tvPlaceholder.visibility = View.GONE
-            }
-            copyText = copies.joinToString("\n")
             btnToggle.setImageResource(R.drawable.ic_stop)
             btnToggle.contentDescription = "停止推流"
+            tvToggleLabel.text = "停止推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_red))
-            tvCopy.alpha = 1f
         } else {
-            tvStatus.text = "● 已停止"
-            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.ios_white))
-            val what = when {
-                showRtsp && showRtmp -> "RTSP / RTMP"
-                showRtmp -> "RTMP"
-                else -> "RTSP"
-            }
-            tvPlaceholder.text = "$what 地址将在开始推流后显示"
-            tvPlaceholder.visibility = View.VISIBLE
-            rowRtspUrl.visibility = View.GONE
-            rowSubRtspUrl.visibility = View.GONE
-            rowRtmpUrl.visibility = View.GONE
-            copyText = ""
             btnToggle.setImageResource(R.drawable.ic_play)
             btnToggle.contentDescription = "开始推流"
+            tvToggleLabel.text = "开始推流"
             btnToggle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ios_blue))
-            tvCopy.alpha = 0.35f
         }
-        btnScreenOff.alpha = if (streaming) 1f else 0.4f
+        val cameraAlpha = if (streaming) 1f else 0.45f
+        btnSwitchCamera.alpha = cameraAlpha
+        tvSwitchCameraLabel.alpha = cameraAlpha
+
         if (streaming && ConfigStore.keepScreenOn(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -417,5 +444,4 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_AUTO_START = "top.ispace.wiseeye.extra.AUTO_START"
     }
-
 }
