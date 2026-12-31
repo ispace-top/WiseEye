@@ -32,6 +32,12 @@ class AboutActivity : AppCompatActivity() {
         findViewById<View>(R.id.rowHomepage).setOnClickListener {
             openUrl("https://ispace.top")
         }
+        findViewById<View>(R.id.rowPrivacy).setOnClickListener {
+            PrivacyActivity.open(this, PrivacyActivity.PAGE_PRIVACY)
+        }
+        findViewById<View>(R.id.rowSdk).setOnClickListener {
+            PrivacyActivity.open(this, PrivacyActivity.PAGE_SDK)
+        }
     }
 
     private fun openUrl(url: String) {
